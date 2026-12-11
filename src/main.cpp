@@ -1,130 +1,235 @@
-// SPDX-License-Identifier: Apache-2.0
-// PandaManager v1.0.0 — created by d4ruerk1
-// https://github.com/d4ruerk1/PandaManager
-#include <QApplication>
-#include <QMainWindow>
-#include <QSplitter>
-#include <QTreeView>
-#include <QListView>
-#include <QColumnView>
-#include <QFileSystemModel>
-#include <QToolBar>
-#include <QStatusBar>
-#include <QProgressBar>
-#include <QLabel>
-#include <QShortcut>
-#include <QKeySequence>
+// SPDX-License-Identifier: GPL-3.0-or-later
+// PandaManager v1.0.0 — created by d4ruerk
+// https://github.com/d4ruerk/PandaManager
+
+#include <QAbstractFileIconProvider>
+#include <QAbstractItemView>
 #include <QAction>
-#include <QDesktopServices>
-#include <QUrl>
-#include <QTimer>
-#include <QPushButton>
-#include <QListWidget>
-#include <QListWidgetItem>
-#include <QDockWidget>
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QLineEdit>
-#include <QDialog>
-#include <QMediaPlayer>
-#include <QVideoWidget>
-#include <QScrollArea>
-#include <QPixmap>
-#include <QFileInfo>
-#include <QMimeDatabase>
-#include <QMimeType>
-#include <QStackedWidget>
-#include <QComboBox>
-#include <QToolButton>
-#include <QFrame>
-#include <QDir>
-#include <QStandardPaths>
-#include <QPalette>
-#include <QStyleHints>
-#include <QFont>
-#include <QSortFilterProxyModel>
-#include <QMenu>
-#include <QMenuBar>
-#include <QHeaderView>
-#include <QTextEdit>
-#include <QSlider>
-#include <QStyle>
-#include <QMessageBox>
-#include <QInputDialog>
-#include <QFileDialog>
+#include <QApplication>
 #include <QClipboard>
-#include <QMimeData>
-#include <QDrag>
-#include <QStack>
+#include <QCoreApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
-#include <QAbstractItemView>
+#include <QEasingCurve>
+#include <QFileInfo>
+#include <QFileSystemModel>
+#include <QFrame>
+#include <QGraphicsOpacityEffect>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QItemSelectionModel>
+#include <QKeySequence>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListView>
+#include <QListWidget>
+#include <QListWidgetItem>
+#include <QMainWindow>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPersistentModelIndex>
+#include <QProgressBar>
+#include <QPropertyAnimation>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QShortcut>
+#include <QShowEvent>
+#include <QSizePolicy>
+#include <QSortFilterProxyModel>
+#include <QSplitter>
+#include <QStack>
+#include <QStackedWidget>
+#include <QStandardPaths>
+#include <QStatusBar>
+#include <QStyle>
+#include <QStyleHints>
+#include <QTabWidget>
+#include <QTimer>
+#include <QToolBar>
+#include <QToolButton>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <QVariantAnimation>
+
+#include "AdaptiveCloudManager.hpp"
 #include "AuditLog.hpp"
+#include "FastSearchEngine.hpp"
+#include "LiquidGlassStyle.hpp"
+#include "McpServer.hpp"
+#include "MediaStudioDialog.hpp"
+#include "SafeFileOps.hpp"
+#include "SettingsWindow.hpp"
+#include "TranslationManager.hpp"
+
+using PandaManager::AdaptiveCloudManager;
+using PandaManager::AddCloudServiceDialog;
+using PandaManager::CloudServiceRegistry;
+using PandaManager::FastSearchEngine;
+using PandaManager::FluentListView;
+using PandaManager::FluentSidebarDelegate;
+using PandaManager::FluentTreeView;
+using PandaManager::LiquidGlassManager;
+using PandaManager::McpServer;
+using PandaManager::MediaStudioDialog;
+using PandaManager::SafeFileOps::formatByteSize;
+using PandaManager::SafeFileOps::safeCopyDir;
+using PandaManager::SafeFileOps::safeCopyFile;
+using PandaManager::SafeFileOps::safeMoveDir;
+using PandaManager::SafeFileOps::safeMoveFile;
+using PandaManager::SafeFileOps::uniqueDestinationPath;
+using PandaManager::SettingsWindow;
+using PandaManager::ShortcutManager;
+using PandaManager::TranslationManager;
+using PandaManager::trKey;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AddressBar — editable path bar (like Windows Explorer address bar)
+// DirFilterProxyModel — zero-scan in-directory filter + optional recursive hits
+// ─────────────────────────────────────────────────────────────────────────────
+class DirFilterProxyModel : public QSortFilterProxyModel {
+    Q_OBJECT
+public:
+    explicit DirFilterProxyModel(QObject* parent = nullptr)
+        : QSortFilterProxyModel(parent)
+    {
+        setRecursiveFilteringEnabled(false);
+        setDynamicSortFilter(true);
+    }
+
+    void setActiveRoot(const QModelIndex& sourceRoot)
+    {
+        beginFilterChange();
+        m_activeRoot = sourceRoot;
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+    }
+
+    void setNamePattern(const QString& pattern)
+    {
+        const QString trimmed = pattern.trimmed();
+        if (m_pattern == trimmed) {
+            return;
+        }
+        beginFilterChange();
+        m_pattern = trimmed;
+        if (m_pattern.contains(QLatin1Char('*')) || m_pattern.contains(QLatin1Char('?'))) {
+            m_regex = QRegularExpression(
+                QRegularExpression::wildcardToRegularExpression(m_pattern),
+                QRegularExpression::CaseInsensitiveOption);
+            m_useRegex = true;
+        } else {
+            m_useRegex = false;
+        }
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+    }
+
+protected:
+    bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override
+    {
+        if (m_pattern.isEmpty() || !m_activeRoot.isValid() || sourceParent != m_activeRoot) {
+            return true;
+        }
+        const QModelIndex idx = sourceModel()->index(sourceRow, 0, sourceParent);
+        const QString name = idx.data(Qt::DisplayRole).toString();
+        if (m_useRegex) {
+            return m_regex.match(name).hasMatch();
+        }
+        return name.contains(m_pattern, Qt::CaseInsensitive);
+    }
+
+private:
+    QPersistentModelIndex m_activeRoot;
+    QString               m_pattern;
+    QRegularExpression    m_regex;
+    bool                  m_useRegex = false;
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AddressBar — Foto 1 fixed (no left icon inside bar), balanced pill
 // ─────────────────────────────────────────────────────────────────────────────
 class AddressBar : public QWidget {
     Q_OBJECT
 public:
-    explicit AddressBar(QWidget* parent = nullptr) : QWidget(parent) {
+    explicit AddressBar(QWidget* parent = nullptr)
+        : QWidget(parent)
+    {
+        setFixedHeight(34);
+        setAttribute(Qt::WA_StyledBackground, true);
         auto* lay = new QHBoxLayout(this);
-        lay->setContentsMargins(2, 2, 2, 2);
-        lay->setSpacing(4);
+        lay->setContentsMargins(10, 2, 10, 2);
+        lay->setSpacing(2);
 
-        // Breadcrumb display (shown when not editing)
         m_breadcrumb = new QWidget(this);
         m_breadcrumbLayout = new QHBoxLayout(m_breadcrumb);
-        m_breadcrumbLayout->setContentsMargins(4, 0, 4, 0);
+        m_breadcrumbLayout->setContentsMargins(0, 0, 0, 0);
         m_breadcrumbLayout->setSpacing(0);
 
-        // Editable line edit (shown when clicking to type)
         m_lineEdit = new QLineEdit(this);
-        m_lineEdit->setPlaceholderText(QStringLiteral("Type a path and press Enter…"));
-        m_lineEdit->setAccessibleName(QStringLiteral("Address bar"));
-        m_lineEdit->setStyleSheet(QStringLiteral(
-            "QLineEdit { border: 1px solid palette(highlight); border-radius: 2px; padding: 2px 4px; }"
-            "QLineEdit:focus { border: 2px solid palette(highlight); }"));
+        m_lineEdit->setFrame(false);
         m_lineEdit->hide();
 
         lay->addWidget(m_breadcrumb, 1);
         lay->addWidget(m_lineEdit, 1);
 
-        setStyleSheet(QStringLiteral(
-            "AddressBar { background: palette(base); border: 1px solid palette(mid); border-radius: 3px; }"));
-
-        // Click on breadcrumb area → switch to edit mode
         m_breadcrumb->installEventFilter(this);
 
         connect(m_lineEdit, &QLineEdit::returnPressed, this, [this] {
             const QString path = m_lineEdit->text().trimmed();
             if (QDir(path).exists()) {
-                emit pathEntered(path);
-                setPath(path);
+                m_lineEdit->setStyleSheet(QString());
+                const QString abs = QDir(path).absolutePath();
+                emit pathEntered(abs);
+                setPath(abs);
             } else {
                 m_lineEdit->setStyleSheet(QStringLiteral(
-                    "QLineEdit { border: 2px solid red; border-radius: 2px; padding: 2px 4px; }"));
-                QTimer::singleShot(1500, m_lineEdit, [this] {
-                    m_lineEdit->setStyleSheet(QStringLiteral(
-                        "QLineEdit { border: 2px solid palette(highlight); border-radius: 2px; padding: 2px 4px; }"));
+                    "QLineEdit { border: 1px solid #ef4444; border-radius: 6px; }"));
+                QTimer::singleShot(1400, m_lineEdit, [this] {
+                    m_lineEdit->setStyleSheet(QString());
                 });
             }
             switchToBreadcrumb();
         });
 
-        // Escape → cancel editing
         auto* esc = new QShortcut(QKeySequence(Qt::Key_Escape), m_lineEdit);
+        esc->setContext(Qt::WidgetShortcut);
         connect(esc, &QShortcut::activated, this, &AddressBar::switchToBreadcrumb);
+
+        retranslateUi();
     }
 
-    void setPath(const QString& path) {
+    void setPath(const QString& path)
+    {
+        if (m_currentPath == path && !m_breadcrumbSegments.isEmpty()) {
+            return;
+        }
         m_currentPath = path;
         m_lineEdit->setText(path);
         rebuildBreadcrumb();
     }
 
-    bool eventFilter(QObject* obj, QEvent* event) override {
+    void focusEdit()
+    {
+        switchToEdit();
+    }
+
+    void retranslateUi()
+    {
+        m_lineEdit->setPlaceholderText(trKey("addr.placeholder"));
+        m_lineEdit->setAccessibleName(trKey("addr.accessible"));
+        setAccessibleName(trKey("addr.accessible"));
+        for (auto* btn : m_breadcrumbSegments) {
+            btn->setAccessibleName(trKey("addr.nav_to").arg(btn->text()));
+        }
+    }
+
+    bool eventFilter(QObject* obj, QEvent* event) override
+    {
         if (obj == m_breadcrumb && event->type() == QEvent::MouseButtonPress) {
             switchToEdit();
             return true;
@@ -137,7 +242,8 @@ signals:
     void pathSegmentClicked(const QString& path);
 
 private slots:
-    void switchToEdit() {
+    void switchToEdit()
+    {
         m_breadcrumb->hide();
         m_lineEdit->show();
         m_lineEdit->setText(m_currentPath);
@@ -145,314 +251,219 @@ private slots:
         m_lineEdit->selectAll();
     }
 
-    void switchToBreadcrumb() {
+    void switchToBreadcrumb()
+    {
         m_lineEdit->hide();
         m_breadcrumb->show();
     }
 
 private:
-    void rebuildBreadcrumb() {
-        // Remove old widgets
-        QLayoutItem* item;
+    void rebuildBreadcrumb()
+    {
+        m_breadcrumbSegments.clear();
+        QLayoutItem* item = nullptr;
         while ((item = m_breadcrumbLayout->takeAt(0)) != nullptr) {
-            if (item->widget()) item->widget()->deleteLater();
+            if (item->widget()) {
+                item->widget()->deleteLater();
+            }
             delete item;
         }
 
-        const QChar sep = QLatin1Char('/');
-        QStringList parts = m_currentPath.split(sep, Qt::SkipEmptyParts);
+        const QString normalized = QDir::fromNativeSeparators(m_currentPath);
+        const QStringList parts = normalized.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        const bool isWindowsDrive = (!parts.isEmpty() && parts.first().size() == 2 && parts.first().at(1) == QLatin1Char(':'));
 
-        // Root button
-        auto* rootBtn = makeSegmentButton(QStringLiteral("⊟ /"), QStringLiteral("/"));
-        m_breadcrumbLayout->addWidget(rootBtn);
+        QString accumulated;
+        int startIdx = 0;
+        if (isWindowsDrive) {
+            const QString drive = parts.first();
+            accumulated = drive + QLatin1Char('/');
+            m_breadcrumbLayout->addWidget(makeSegmentButton(drive, accumulated));
+            startIdx = 1;
+        } else {
+            accumulated = QStringLiteral("/");
+            m_breadcrumbLayout->addWidget(makeSegmentButton(QStringLiteral("/"), QStringLiteral("/")));
+        }
 
-        QString accumulated = QStringLiteral("/");
-        for (const QString& part : parts) {
-            // Separator chevron
-            auto* chevron = new QLabel(QStringLiteral(" › "), m_breadcrumb);
-            chevron->setStyleSheet(QStringLiteral("color: palette(mid); font-size: 10px;"));
+        for (int i = startIdx; i < parts.size(); ++i) {
+            const QString& part = parts.at(i);
+            auto* chevron = new QLabel(QStringLiteral("›"), m_breadcrumb);
             m_breadcrumbLayout->addWidget(chevron);
 
             accumulated += part + QLatin1Char('/');
-            auto* btn = makeSegmentButton(part, accumulated);
+            auto* btn = makeSegmentButton(part, QDir::cleanPath(accumulated));
             m_breadcrumbLayout->addWidget(btn);
         }
-        m_breadcrumbLayout->addStretch();
+        m_breadcrumbLayout->addStretch(1);
     }
 
-    QToolButton* makeSegmentButton(const QString& label, const QString& path) {
+    QToolButton* makeSegmentButton(const QString& label, const QString& path)
+    {
         auto* btn = new QToolButton(m_breadcrumb);
         btn->setText(label);
         btn->setAutoRaise(true);
         btn->setCursor(Qt::PointingHandCursor);
-        btn->setStyleSheet(QStringLiteral(
-            "QToolButton { padding: 1px 4px; border-radius: 2px; font-size: 11px; }"
-            "QToolButton:hover { background: palette(button); }"
-            "QToolButton:focus { outline: 2px solid palette(highlight); outline-offset: 1px; }"));
-        btn->setAccessibleName(QStringLiteral("Navigate to %1").arg(label));
+        btn->setAccessibleName(trKey("addr.nav_to").arg(label));
+        m_breadcrumbSegments.append(btn);
         connect(btn, &QToolButton::clicked, this, [this, path] {
             emit pathSegmentClicked(path);
         });
         return btn;
     }
 
-    QWidget*        m_breadcrumb        = nullptr;
-    QHBoxLayout*    m_breadcrumbLayout  = nullptr;
-    QLineEdit*      m_lineEdit          = nullptr;
-    QString         m_currentPath;
+    QWidget*            m_breadcrumb       = nullptr;
+    QHBoxLayout*        m_breadcrumbLayout = nullptr;
+    QLineEdit*          m_lineEdit         = nullptr;
+    QList<QToolButton*> m_breadcrumbSegments;
+    QString             m_currentPath;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// QuickLookDialog — preview overlay with media controls
-// ─────────────────────────────────────────────────────────────────────────────
-class QuickLookDialog : public QDialog {
-    Q_OBJECT
-public:
-    explicit QuickLookDialog(QWidget* parent = nullptr) : QDialog(parent) {
-        setWindowTitle(QStringLiteral("Anteprima rapida — QuickLook"));
-        setMinimumSize(720, 520);
-        setAttribute(Qt::WA_DeleteOnClose, false);
-        setModal(false);
-        setAccessibleName(QStringLiteral("QuickLook preview dialog"));
-        setWindowFlags(Qt::Dialog | Qt::WindowCloseButtonHint | Qt::WindowMaximizeButtonHint);
-
-        // Stack: 0=image, 1=text, 2=video/audio, 3=no preview
-        m_stack = new QStackedWidget(this);
-
-        // ── Image view
-        m_imgLabel = new QLabel(this);
-        m_imgLabel->setAlignment(Qt::AlignCenter);
-        m_imgLabel->setStyleSheet(QStringLiteral("background: #1a1a1a;"));
-        m_imgLabel->setMinimumSize(1, 1);
-        m_imgLabel->setAccessibleDescription(QStringLiteral("Image preview"));
-
-        // ── Text view
-        m_textEdit = new QTextEdit(this);
-        m_textEdit->setReadOnly(true);
-        m_textEdit->setFontFamily(QStringLiteral("Monospace"));
-
-        // ── Video/audio view
-        auto* mediaWidget = new QWidget(this);
-        auto* mediaLay    = new QVBoxLayout(mediaWidget);
-        mediaLay->setContentsMargins(0, 0, 0, 0);
-        m_videoWidget = new QVideoWidget(mediaWidget);
-        m_videoWidget->setStyleSheet(QStringLiteral("background: #000;"));
-        m_player = new QMediaPlayer(this);
-        m_player->setVideoOutput(m_videoWidget);
-        mediaLay->addWidget(m_videoWidget, 1);
-
-        // Simple controls
-        auto* controls = new QWidget(mediaWidget);
-        auto* ctrlLay  = new QHBoxLayout(controls);
-        ctrlLay->setContentsMargins(4, 4, 4, 4);
-        m_playPauseBtn = new QPushButton(style()->standardIcon(QStyle::SP_MediaPlay), QString(), controls);
-        m_playPauseBtn->setToolTip(QStringLiteral("Play / Pause (P)"));
-        m_playPauseBtn->setFixedSize(32, 32);
-        m_seekSlider = new QSlider(Qt::Horizontal, controls);
-        m_seekSlider->setRange(0, 0);
-        m_timeLabel = new QLabel(QStringLiteral("0:00 / 0:00"), controls);
-        ctrlLay->addWidget(m_playPauseBtn);
-        ctrlLay->addWidget(m_seekSlider, 1);
-        ctrlLay->addWidget(m_timeLabel);
-        mediaLay->addWidget(controls);
-
-        connect(m_playPauseBtn, &QPushButton::clicked, this, [this] {
-            if (m_player->playbackState() == QMediaPlayer::PlayingState)
-                m_player->pause();
-            else
-                m_player->play();
-        });
-        connect(m_player, &QMediaPlayer::playbackStateChanged, this, [this](QMediaPlayer::PlaybackState s) {
-            m_playPauseBtn->setIcon(style()->standardIcon(
-                s == QMediaPlayer::PlayingState ? QStyle::SP_MediaPause : QStyle::SP_MediaPlay));
-        });
-        connect(m_player, &QMediaPlayer::durationChanged, this, [this](qint64 dur) {
-            m_seekSlider->setRange(0, static_cast<int>(dur / 1000));
-        });
-        connect(m_player, &QMediaPlayer::positionChanged, this, [this](qint64 pos) {
-            m_seekSlider->blockSignals(true);
-            m_seekSlider->setValue(static_cast<int>(pos / 1000));
-            m_seekSlider->blockSignals(false);
-            const int sec = static_cast<int>(pos / 1000);
-            const int dur = static_cast<int>(m_player->duration() / 1000);
-            m_timeLabel->setText(QStringLiteral("%1:%2 / %3:%4")
-                .arg(sec / 60).arg(sec % 60, 2, 10, QLatin1Char('0'))
-                .arg(dur / 60).arg(dur % 60, 2, 10, QLatin1Char('0')));
-        });
-        connect(m_seekSlider, &QSlider::sliderMoved, m_player, [this](int v) {
-            m_player->setPosition(qint64(v) * 1000);
-        });
-
-        // ── No preview
-        m_noPreview = new QLabel(this);
-        m_noPreview->setAlignment(Qt::AlignCenter);
-        m_noPreview->setStyleSheet(QStringLiteral("color: palette(mid); font-size: 14px;"));
-
-        m_stack->addWidget(m_imgLabel);   // 0
-        m_stack->addWidget(m_textEdit);   // 1
-        m_stack->addWidget(mediaWidget);  // 2
-        m_stack->addWidget(m_noPreview);  // 3
-
-        // Bottom bar
-        m_fileInfoLabel = new QLabel(this);
-        m_fileInfoLabel->setStyleSheet(QStringLiteral("color: palette(mid); font-size: 11px; padding: 2px 6px;"));
-
-        auto* closeBtn = new QPushButton(QStringLiteral("Chiudi"), this);
-        closeBtn->setDefault(true);
-        connect(closeBtn, &QPushButton::clicked, this, &QDialog::hide);
-
-        auto* bottomBar = new QWidget(this);
-        auto* bottomLay = new QHBoxLayout(bottomBar);
-        bottomLay->addWidget(m_fileInfoLabel, 1);
-        bottomLay->addWidget(closeBtn);
-
-        auto* layout = new QVBoxLayout(this);
-        layout->setContentsMargins(6, 6, 6, 6);
-        layout->setSpacing(4);
-        layout->addWidget(m_stack, 1);
-        layout->addWidget(bottomBar);
-
-        // Shortcuts
-        auto* spaceKey = new QShortcut(QKeySequence(Qt::Key_Space), this);
-        connect(spaceKey, &QShortcut::activated, this, &QDialog::hide);
-        auto* escKey = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-        connect(escKey, &QShortcut::activated, this, &QDialog::hide);
-        auto* pKey = new QShortcut(QKeySequence(Qt::Key_P), this);
-        connect(pKey, &QShortcut::activated, m_playPauseBtn, &QPushButton::click);
-    }
-
-    void previewFile(const QString& filePath) {
-        m_player->stop();
-        const QFileInfo fi(filePath);
-        setWindowTitle(fi.fileName());
-
-        // File info line
-        const double sizeMB = fi.size() / (1024.0 * 1024.0);
-        const QString sizeStr = sizeMB >= 1.0
-            ? QStringLiteral("%1 MB").arg(sizeMB, 0, 'f', 1)
-            : QStringLiteral("%1 KB").arg(fi.size() / 1024.0, 0, 'f', 1);
-        m_fileInfoLabel->setText(QStringLiteral("%1  •  %2  •  Modificato: %3")
-            .arg(fi.fileName(), sizeStr,
-                 fi.lastModified().toString(QStringLiteral("dd/MM/yyyy HH:mm"))));
-
-        QMimeDatabase db;
-        const QString mime = db.mimeTypeForFile(filePath).name();
-
-        if (mime.startsWith(QStringLiteral("image/"))) {
-            QPixmap pix(filePath);
-            if (!pix.isNull()) {
-                // Scale to fit maintaining aspect ratio, within window
-                m_imgLabel->setPixmap(pix.scaled(
-                    m_imgLabel->size().expandedTo(QSize(640, 440)),
-                    Qt::KeepAspectRatio, Qt::SmoothTransformation));
-                m_stack->setCurrentIndex(0);
-                return;
-            }
-        }
-        if (mime.startsWith(QStringLiteral("video/")) || mime.startsWith(QStringLiteral("audio/"))) {
-            m_player->setSource(QUrl::fromLocalFile(filePath));
-            m_player->play();
-            m_stack->setCurrentIndex(2);
-            return;
-        }
-        if (mime.startsWith(QStringLiteral("text/")) || mime == QStringLiteral("application/json")
-            || mime == QStringLiteral("application/xml")) {
-            QFile f(filePath);
-            if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                constexpr qint64 kLimit = 32768;
-                QString text = QString::fromUtf8(f.read(kLimit));
-                if (fi.size() > kLimit)
-                    text += QStringLiteral("\n\n— [Anteprima troncata a 32 KB] —");
-                m_textEdit->setPlainText(text);
-                m_stack->setCurrentIndex(1);
-                return;
-            }
-        }
-        m_noPreview->setText(QStringLiteral("Nessuna anteprima disponibile\n\n%1").arg(mime));
-        m_stack->setCurrentIndex(3);
-    }
-
-private:
-    QStackedWidget* m_stack         = nullptr;
-    QLabel*         m_imgLabel      = nullptr;
-    QTextEdit*      m_textEdit      = nullptr;
-    QVideoWidget*   m_videoWidget   = nullptr;
-    QMediaPlayer*   m_player        = nullptr;
-    QLabel*         m_noPreview     = nullptr;
-    QPushButton*    m_playPauseBtn  = nullptr;
-    QSlider*        m_seekSlider    = nullptr;
-    QLabel*         m_timeLabel     = nullptr;
-    QLabel*         m_fileInfoLabel = nullptr;
-};
-
-// ─────────────────────────────────────────────────────────────────────────────
-// PandaFilePane — single file panel with context menu and column config
+// PandaFilePane — single Explorer tab view (Details, Icons, or Recursive Search)
 // ─────────────────────────────────────────────────────────────────────────────
 class PandaFilePane : public QWidget {
     Q_OBJECT
 public:
-    explicit PandaFilePane(QWidget* parent = nullptr) : QWidget(parent) {
+    enum class ViewMode { Details, Icons };
+
+    explicit PandaFilePane(QFileSystemModel* sharedModel,
+                           const QString& initialPath,
+                           QWidget* parent = nullptr)
+        : QWidget(parent)
+        , m_model(sharedModel)
+    {
         auto* lay = new QVBoxLayout(this);
         lay->setContentsMargins(0, 0, 0, 0);
         lay->setSpacing(0);
 
-        m_model = new QFileSystemModel(this);
-        m_model->setRootPath(QStringLiteral("/"));
-        m_model->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot);
-
-        m_proxy = new QSortFilterProxyModel(this);
+        m_proxy = new DirFilterProxyModel(this);
         m_proxy->setSourceModel(m_model);
-        m_proxy->setFilterKeyColumn(0);
-        m_proxy->setFilterCaseSensitivity(Qt::CaseInsensitive);
-        m_proxy->setRecursiveFilteringEnabled(true);
 
-        m_view = new QTreeView(this);
-        m_view->setModel(m_proxy);
-        m_view->setRootIndex(m_proxy->mapFromSource(m_model->index(QDir::homePath())));
-        m_view->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        m_view->setDragDropMode(QAbstractItemView::DragDrop);
-        m_view->setDragDropOverwriteMode(false);
-        m_view->setDefaultDropAction(Qt::MoveAction);
-        m_view->setAcceptDrops(true);
-        m_view->setDropIndicatorShown(true);
-        // Accept drops from outside (e.g. file manager, desktop) as well.
-        m_view->viewport()->setAcceptDrops(true);
-        m_view->viewport()->installEventFilter(this);
-        m_view->setSortingEnabled(true);
-        m_view->setAlternatingRowColors(true);
-        m_view->setAnimated(true);
-        m_view->setUniformRowHeights(true);
-        m_view->header()->setSectionResizeMode(QHeaderView::Interactive);
-        m_view->header()->setDefaultSectionSize(160);
-        m_view->setContextMenuPolicy(Qt::CustomContextMenu);
+        m_viewStack = new QStackedWidget(this);
 
-        // Configure columns widths (like Windows Explorer)
-        m_view->setColumnWidth(0, 280); // Name
-        m_view->setColumnWidth(1, 90);  // Size
-        m_view->setColumnWidth(2, 140); // Type
-        m_view->setColumnWidth(3, 140); // Date modified
+        // 0: Details View (FluentTreeView -> seamless full-row pill, transparent scrollbars)
+        m_treeView = new FluentTreeView(m_viewStack);
+        m_treeView->setModel(m_proxy);
+        m_treeView->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        m_treeView->setDragEnabled(true);
+        m_treeView->setDragDropMode(QAbstractItemView::DragDrop);
+        m_treeView->setDragDropOverwriteMode(false);
+        m_treeView->setDefaultDropAction(Qt::MoveAction);
+        m_treeView->setAcceptDrops(true);
+        m_treeView->setDropIndicatorShown(true);
+        m_treeView->viewport()->setAcceptDrops(true);
+        m_treeView->viewport()->installEventFilter(this);
+        m_treeView->setSortingEnabled(true);
+        m_treeView->setAlternatingRowColors(false);
+        m_treeView->setAnimated(false);
+        m_treeView->setUniformRowHeights(true);
+        m_treeView->setIndentation(16);
+        m_treeView->header()->setSectionResizeMode(QHeaderView::Interactive);
+        m_treeView->header()->setDefaultSectionSize(150);
+        m_treeView->setContextMenuPolicy(Qt::CustomContextMenu);
+        m_treeView->setColumnWidth(0, 320);
+        m_treeView->setColumnWidth(1, 100);
+        m_treeView->setColumnWidth(2, 145);
+        m_treeView->setColumnWidth(3, 155);
 
-        // Rename: F2
-        auto* f2 = new QShortcut(QKeySequence(Qt::Key_F2), m_view);
-        connect(f2, &QShortcut::activated, this, &PandaFilePane::startRename);
+        // 1: Icons View (FluentListView -> supports bidirectional external/internal drag-and-drop)
+        m_iconView = new FluentListView(m_viewStack);
+        m_iconView->setObjectName(QStringLiteral("IconFileView"));
+        m_iconView->setModel(m_proxy);
+        m_iconView->setSelectionModel(m_treeView->selectionModel());
+        m_iconView->setViewMode(QListView::IconMode);
+        m_iconView->setLayoutMode(QListView::Batched);
+        m_iconView->setBatchSize(128);
+        m_iconView->setUniformItemSizes(true);
+        m_iconView->setResizeMode(QListView::Adjust);
+        m_iconView->setWordWrap(true);
+        m_iconView->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        m_iconView->setDragEnabled(true);
+        m_iconView->setDragDropMode(QAbstractItemView::DragDrop);
+        m_iconView->setAcceptDrops(true);
+        m_iconView->viewport()->setAcceptDrops(true);
+        m_iconView->viewport()->installEventFilter(this);
+        m_iconView->setContextMenuPolicy(Qt::CustomContextMenu);
+        applyIconMetrics();
 
-        // Delete: Del
-        auto* del = new QShortcut(QKeySequence(Qt::Key_Delete), m_view);
+        // 2: Fast RAM Search Results View
+        m_searchList = new QListWidget(m_viewStack);
+        m_searchList->setObjectName(QStringLiteral("IconFileView"));
+        m_searchList->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        m_searchList->setUniformItemSizes(true);
+
+        m_viewStack->addWidget(m_treeView);   // 0
+        m_viewStack->addWidget(m_iconView);   // 1
+        m_viewStack->addWidget(m_searchList); // 2
+        lay->addWidget(m_viewStack);
+
+        m_fadeEffect = new QGraphicsOpacityEffect(m_viewStack);
+        m_fadeEffect->setOpacity(1.0);
+        m_fadeEffect->setEnabled(false);
+        m_viewStack->setGraphicsEffect(m_fadeEffect);
+
+        m_navAnim = new QPropertyAnimation(m_fadeEffect, "opacity", this);
+        m_navAnim->setEasingCurve(QEasingCurve::OutCubic);
+        connect(m_navAnim, &QPropertyAnimation::finished, this, [this] {
+            m_fadeEffect->setEnabled(false);
+        });
+
+        m_statsTimer = new QTimer(this);
+        m_statsTimer->setSingleShot(true);
+        m_statsTimer->setInterval(30);
+        connect(m_statsTimer, &QTimer::timeout, this, &PandaFilePane::statsChanged);
+
+        connect(m_model, &QFileSystemModel::directoryLoaded, this, [this](const QString& loaded) {
+            if (loaded == m_currentPath) {
+                m_statsTimer->start();
+            }
+        });
+        connect(m_proxy, &QAbstractItemModel::rowsInserted, this, [this] { m_statsTimer->start(); });
+        connect(m_proxy, &QAbstractItemModel::rowsRemoved,  this, [this] { m_statsTimer->start(); });
+        connect(m_treeView->selectionModel(), &QItemSelectionModel::selectionChanged,
+                this, [this] { m_statsTimer->start(); });
+        connect(m_searchList, &QListWidget::itemSelectionChanged, this, [this] { m_statsTimer->start(); });
+
+        m_searchEngine = new FastSearchEngine(this);
+        connect(m_searchEngine, &FastSearchEngine::resultsReady, this,
+                [this](quint64 id, const QStringList& paths) {
+            if (id != m_activeSearchId || m_searchQuery.isEmpty()) {
+                return;
+            }
+            m_searchList->clear();
+            for (const QString& p : paths) {
+                const QFileInfo fi(p);
+                auto* item = new QListWidgetItem(
+                    m_model->iconProvider()
+                        ? m_model->iconProvider()->icon(fi)
+                        : QIcon(),
+                    fi.fileName() + QStringLiteral("   —   ") + fi.absolutePath(),
+                    m_searchList);
+                item->setData(Qt::UserRole, p);
+                item->setToolTip(p);
+            }
+            m_viewStack->setCurrentIndex(2);
+            m_statsTimer->start();
+        });
+
+        // Pane-scoped editing shortcuts
+        auto* del = new QShortcut(QKeySequence(Qt::Key_Delete), this);
+        del->setContext(Qt::WidgetWithChildrenShortcut);
         connect(del, &QShortcut::activated, this, &PandaFilePane::deleteSelected);
 
-        // Copy: Ctrl+C
-        auto* ctrlC = new QShortcut(QKeySequence::Copy, m_view);
+        auto* ctrlC = new QShortcut(QKeySequence::Copy, this);
+        ctrlC->setContext(Qt::WidgetWithChildrenShortcut);
         connect(ctrlC, &QShortcut::activated, this, [this] { copySelectedToClipboard(false); });
 
-        // Cut: Ctrl+X
-        auto* ctrlX = new QShortcut(QKeySequence::Cut, m_view);
+        auto* ctrlX = new QShortcut(QKeySequence::Cut, this);
+        ctrlX->setContext(Qt::WidgetWithChildrenShortcut);
         connect(ctrlX, &QShortcut::activated, this, [this] { copySelectedToClipboard(true); });
 
-        // Paste: Ctrl+V
-        auto* ctrlV = new QShortcut(QKeySequence::Paste, m_view);
+        auto* ctrlV = new QShortcut(QKeySequence::Paste, this);
+        ctrlV->setContext(Qt::WidgetWithChildrenShortcut);
         connect(ctrlV, &QShortcut::activated, this, &PandaFilePane::pasteFromClipboard);
 
-        connect(m_view, &QTreeView::activated, this, [this](const QModelIndex& idx) {
+        auto onActivated = [this](const QModelIndex& idx) {
             const QModelIndex src = m_proxy->mapToSource(idx);
             const QString path = m_model->filePath(src);
             if (m_model->isDir(src)) {
@@ -460,189 +471,289 @@ public:
             } else {
                 emit fileActivated(path);
             }
+        };
+        connect(m_treeView, &QTreeView::activated, this, onActivated);
+        connect(m_iconView, &QListView::activated, this, onActivated);
+        connect(m_searchList, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+            const QString path = item->data(Qt::UserRole).toString();
+            if (QFileInfo(path).isDir()) {
+                m_searchQuery.clear();
+                navigateTo(path);
+            } else {
+                emit fileActivated(path);
+            }
         });
 
-        connect(m_view, &QTreeView::customContextMenuRequested,
-                this, &PandaFilePane::showContextMenu);
+        connect(m_treeView, &QTreeView::pressed, this, [this] { emit paneFocused(); });
+        connect(m_iconView, &QListView::pressed, this, [this] { emit paneFocused(); });
+        connect(m_searchList, &QListWidget::itemPressed, this, [this] { emit paneFocused(); });
 
-        lay->addWidget(m_view);
-        m_currentPath = QDir::homePath();
+        connect(m_treeView, &QTreeView::customContextMenuRequested, this, [this](const QPoint& p) {
+            showContextMenu(m_treeView, p);
+        });
+        connect(m_iconView, &QListView::customContextMenuRequested, this, [this](const QPoint& p) {
+            showContextMenu(m_iconView, p);
+        });
+
+        const QString startDir = (!initialPath.isEmpty() && QDir(initialPath).exists())
+            ? QDir::cleanPath(initialPath)
+            : QDir::homePath();
+        doNavigate(startDir, false);
     }
 
-    QFileSystemModel* model() const { return m_model; }
-    QSortFilterProxyModel* proxy() const { return m_proxy; }
-    QTreeView* view() const { return m_view; }
-    QString currentPath() const { return m_currentPath; }
+    void applyIconMetrics()
+    {
+        const int sz = LiquidGlassManager::instance().iconSize();
+        m_iconView->setIconSize(QSize(sz, sz));
+        m_iconView->setGridSize(QSize(sz + 50, sz + 46));
+        m_treeView->doItemsLayout();
+    }
 
-    void navigateTo(const QString& path) {
-        if (!QDir(path).exists()) return;
-        // Push history
+    QFileSystemModel*    model() const { return m_model; }
+    DirFilterProxyModel* proxy() const { return m_proxy; }
+    QAbstractItemView*   activeView() const
+    {
+        if (m_viewStack->currentIndex() == 2) return m_searchList;
+        return m_viewMode == ViewMode::Details
+            ? static_cast<QAbstractItemView*>(m_treeView)
+            : static_cast<QAbstractItemView*>(m_iconView);
+    }
+    QString  currentPath() const { return m_currentPath; }
+    QString  tabTitle() const
+    {
+        const QFileInfo fi(m_currentPath);
+        return fi.fileName().isEmpty() ? m_currentPath : fi.fileName();
+    }
+    ViewMode viewMode() const { return m_viewMode; }
+
+    void setViewMode(ViewMode mode)
+    {
+        m_viewMode = mode;
+        if (m_viewStack->currentIndex() != 2) {
+            m_viewStack->setCurrentIndex(mode == ViewMode::Details ? 0 : 1);
+            playFade();
+        }
+    }
+
+    int itemCount() const
+    {
+        if (m_viewStack->currentIndex() == 2) {
+            return m_searchList->count();
+        }
+        const QModelIndex srcRoot = m_model->index(m_currentPath);
+        const QModelIndex proxyRoot = m_proxy->mapFromSource(srcRoot);
+        return proxyRoot.isValid() ? m_proxy->rowCount(proxyRoot) : 0;
+    }
+
+    int selectedCount() const
+    {
+        if (m_viewStack->currentIndex() == 2) {
+            return static_cast<int>(m_searchList->selectedItems().size());
+        }
+        return static_cast<int>(m_treeView->selectionModel()->selectedRows().size());
+    }
+
+    qint64 selectedTotalBytes() const
+    {
+        qint64 total = 0;
+        if (m_viewStack->currentIndex() == 2) {
+            for (const auto* item : m_searchList->selectedItems()) {
+                const QFileInfo fi(item->data(Qt::UserRole).toString());
+                if (fi.isFile()) total += fi.size();
+            }
+            return total;
+        }
+        for (const auto& proxyIdx : m_treeView->selectionModel()->selectedRows()) {
+            const QModelIndex src = m_proxy->mapToSource(proxyIdx);
+            if (!m_model->isDir(src)) {
+                total += m_model->size(src);
+            }
+        }
+        return total;
+    }
+
+    QString currentSelectedFilePath() const
+    {
+        if (m_viewStack->currentIndex() == 2) {
+            auto* item = m_searchList->currentItem();
+            return item ? item->data(Qt::UserRole).toString() : QString();
+        }
+        const QModelIndex proxyIdx = activeView()->currentIndex();
+        if (!proxyIdx.isValid()) return {};
+        return m_model->filePath(m_proxy->mapToSource(proxyIdx));
+    }
+
+    void navigateTo(const QString& path)
+    {
+        const QString clean = QDir::cleanPath(path);
+        if (!QDir(clean).exists() || clean == m_currentPath) {
+            return;
+        }
         m_backStack.push(m_currentPath);
         m_forwardStack.clear();
-        doNavigate(path);
+        doNavigate(clean, true);
     }
 
-    void goBack() {
+    void goBack()
+    {
         if (m_backStack.isEmpty()) return;
         m_forwardStack.push(m_currentPath);
-        doNavigate(m_backStack.pop());
+        doNavigate(m_backStack.pop(), true);
     }
 
-    void goForward() {
+    void goForward()
+    {
         if (m_forwardStack.isEmpty()) return;
         m_backStack.push(m_currentPath);
-        doNavigate(m_forwardStack.pop());
+        doNavigate(m_forwardStack.pop(), true);
     }
 
-    void goUp() {
+    void goUp()
+    {
         QDir dir(m_currentPath);
-        if (dir.cdUp()) navigateTo(dir.absolutePath());
+        if (dir.cdUp()) {
+            navigateTo(dir.absolutePath());
+        }
     }
 
-    void setFilter(const QString& pattern) {
-        m_proxy->setFilterWildcard(pattern);
-        m_proxy->invalidate();
+    void refresh()
+    {
+        m_searchEngine->clearCache();
+        doNavigate(m_currentPath, true);
     }
 
-    void toggleHidden() {
-        const auto filter = (m_model->filter() & QDir::Hidden)
-            ? m_model->filter() & ~QDir::Hidden
-            : m_model->filter() | QDir::Hidden;
-        m_model->setFilter(filter);
+    void setFilter(const QString& pattern, bool deepSearch)
+    {
+        m_searchQuery = pattern.trimmed();
+        if (m_searchQuery.isEmpty() || !deepSearch) {
+            m_searchEngine->cancelSearch();
+            m_proxy->setNamePattern(m_searchQuery);
+            m_viewStack->setCurrentIndex(m_viewMode == ViewMode::Details ? 0 : 1);
+            m_statsTimer->start();
+            return;
+        }
+        // Fast RAM-cached recursive search (zero SSD index writes)
+        ++m_activeSearchId;
+        m_searchEngine->startAsyncSearch(m_currentPath, m_searchQuery, true, 400);
     }
 
     bool canGoBack()    const { return !m_backStack.isEmpty(); }
     bool canGoForward() const { return !m_forwardStack.isEmpty(); }
 
-signals:
-    void pathChanged(const QString& path);
-    void fileActivated(const QString& path);
-    void selectionInfo(const QString& info);
-
-private slots:
-    void showContextMenu(const QPoint& pos) {
-        const QModelIndex proxyIdx = m_view->indexAt(pos);
-        QMenu menu(m_view);
-
-        if (proxyIdx.isValid()) {
-            const QModelIndex src = m_proxy->mapToSource(proxyIdx);
-            const QString path = m_model->filePath(src);
-            const bool isDir = m_model->isDir(src);
-
-            if (isDir) {
-                auto* openAct = menu.addAction(style()->standardIcon(QStyle::SP_DirOpenIcon),
-                    QStringLiteral("Apri"));
-                connect(openAct, &QAction::triggered, this, [this, path] { navigateTo(path); });
-            } else {
-                auto* openAct = menu.addAction(style()->standardIcon(QStyle::SP_FileIcon),
-                    QStringLiteral("Apri"));
-                connect(openAct, &QAction::triggered, this, [path] {
-                    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-                });
-                auto* qlAct = menu.addAction(QStringLiteral("🔍 Anteprima rapida (Spazio)"));
-                connect(qlAct, &QAction::triggered, this, [this, path] { emit fileActivated(path); });
-            }
-
-            menu.addSeparator();
-            auto* cutAct  = menu.addAction(QStringLiteral("Taglia"));
-            auto* copyAct = menu.addAction(QStringLiteral("Copia"));
-            connect(cutAct,  &QAction::triggered, this, [this] { copySelectedToClipboard(true); });
-            connect(copyAct, &QAction::triggered, this, [this] { copySelectedToClipboard(false); });
-            menu.addSeparator();
-            auto* renameAct = menu.addAction(QStringLiteral("Rinomina (F2)"));
-            connect(renameAct, &QAction::triggered, this, &PandaFilePane::startRename);
-            auto* delAct = menu.addAction(style()->standardIcon(QStyle::SP_TrashIcon),
-                QStringLiteral("Elimina (Canc)"));
-            connect(delAct, &QAction::triggered, this, &PandaFilePane::deleteSelected);
-            menu.addSeparator();
+public slots:
+    void startRename()
+    {
+        const QModelIndex idx = activeView()->currentIndex();
+        if (idx.isValid() && m_viewStack->currentIndex() != 2) {
+            activeView()->edit(idx);
         }
-
-        auto* pasteAct = menu.addAction(QStringLiteral("Incolla"));
-        pasteAct->setEnabled(!QApplication::clipboard()->mimeData()->urls().isEmpty());
-        connect(pasteAct, &QAction::triggered, this, &PandaFilePane::pasteFromClipboard);
-        menu.addSeparator();
-        auto* newFolderAct = menu.addAction(style()->standardIcon(QStyle::SP_FileDialogNewFolder),
-            QStringLiteral("Nuova cartella"));
-        connect(newFolderAct, &QAction::triggered, this, &PandaFilePane::createNewFolder);
-
-        menu.exec(m_view->viewport()->mapToGlobal(pos));
     }
 
-    void startRename() {
-        const QModelIndex idx = m_view->currentIndex();
-        if (idx.isValid()) m_view->edit(idx);
-    }
-
-    void deleteSelected() {
-        const auto selected = m_view->selectionModel()->selectedRows();
+    void deleteSelected()
+    {
+        if (m_viewStack->currentIndex() == 2) return;
+        const auto selected = m_treeView->selectionModel()->selectedRows();
         if (selected.isEmpty()) return;
-        const int ans = QMessageBox::question(this,
-            QStringLiteral("Elimina"),
-            QStringLiteral("Eliminare %1 elemento/i selezionato/i?").arg(selected.size()),
-            QMessageBox::Yes | QMessageBox::No);
-        if (ans != QMessageBox::Yes) return;
+
+        if (LiquidGlassManager::instance().confirmDelete()) {
+            const int ans = QMessageBox::question(
+                this,
+                trKey("dlg.delete_title"),
+                trKey("dlg.delete_prompt").arg(selected.size()),
+                QMessageBox::Yes | QMessageBox::No);
+            if (ans != QMessageBox::Yes) return;
+        }
         for (const auto& proxyIdx : selected) {
             const QModelIndex src = m_proxy->mapToSource(proxyIdx);
             const QString path = m_model->filePath(src);
-            if (m_model->isDir(src))
+            if (m_model->isDir(src)) {
                 QDir(path).removeRecursively();
-            else
+            } else {
                 QFile::remove(path);
+            }
         }
     }
 
-    void copySelectedToClipboard(bool cut) {
-        const auto selected = m_view->selectionModel()->selectedRows();
+    void copySelectedToClipboard(bool cut)
+    {
+        if (m_viewStack->currentIndex() == 2) return;
+        const auto selected = m_treeView->selectionModel()->selectedRows();
         if (selected.isEmpty()) return;
+
         QList<QUrl> urls;
+        urls.reserve(selected.size());
         for (const auto& proxyIdx : selected) {
             const QModelIndex src = m_proxy->mapToSource(proxyIdx);
             urls << QUrl::fromLocalFile(m_model->filePath(src));
         }
         auto* mime = new QMimeData();
         mime->setUrls(urls);
-        if (cut)
+        if (cut && !urls.isEmpty()) {
             mime->setData(QStringLiteral("x-special/gnome-copied-files"),
                           QByteArray("cut\n") + urls.first().toLocalFile().toUtf8());
+        }
         QApplication::clipboard()->setMimeData(mime);
     }
 
-    void pasteFromClipboard() {
+    void pasteFromClipboard()
+    {
         const QMimeData* mime = QApplication::clipboard()->mimeData();
-        if (!mime->hasUrls()) return;
-        const bool cut = mime->data(QStringLiteral("x-special/gnome-copied-files"))
-                             .startsWith("cut");
+        if (!mime || !mime->hasUrls()) return;
+        const bool cut = mime->data(QStringLiteral("x-special/gnome-copied-files")).startsWith("cut");
         for (const QUrl& url : mime->urls()) {
+            if (!url.isLocalFile()) continue;
             const QString src = url.toLocalFile();
-            const QString dst = m_currentPath + QLatin1Char('/') + QFileInfo(src).fileName();
-            if (cut)
-                QFile::rename(src, dst);
-            else
-                QFile::copy(src, dst);
+            const QString dst = uniqueDestinationPath(m_currentPath, QFileInfo(src).fileName());
+            QString err;
+            const bool ok = QFileInfo(src).isDir()
+                ? (cut ? safeMoveDir(src, dst, &err) : safeCopyDir(src, dst, &err))
+                : (cut ? safeMoveFile(src, dst, &err) : safeCopyFile(src, dst, true, &err));
+            if (!ok) {
+                QMessageBox::warning(this, QStringLiteral("PandaManager"), err);
+            }
         }
-        if (cut) QApplication::clipboard()->clear();
+        if (cut) {
+            QApplication::clipboard()->clear();
+        }
     }
 
-    void createNewFolder() {
+    void createNewFolder()
+    {
         bool ok = false;
-        const QString name = QInputDialog::getText(this,
-            QStringLiteral("Nuova cartella"),
-            QStringLiteral("Nome cartella:"), QLineEdit::Normal,
-            QStringLiteral("Nuova cartella"), &ok);
+        const QString name = QInputDialog::getText(
+            this,
+            trKey("ctx.new_folder"),
+            trKey("dlg.folder_name"),
+            QLineEdit::Normal,
+            trKey("dlg.new_folder_default"),
+            &ok);
         if (!ok || name.trimmed().isEmpty()) return;
         QDir(m_currentPath).mkdir(name.trimmed());
     }
 
-    // ── Drag & drop event filter (installed on m_view->viewport()) ────────────
+signals:
+    void pathChanged(const QString& path);
+    void fileActivated(const QString& path);
+    void statsChanged();
+    void paneFocused();
+
+protected:
     bool eventFilter(QObject* obj, QEvent* event) override
     {
-        if (obj != m_view->viewport()) return QWidget::eventFilter(obj, event);
+        QAbstractItemView* targetView = nullptr;
+        if (obj == m_treeView->viewport()) {
+            targetView = m_treeView;
+        } else if (obj == m_iconView->viewport()) {
+            targetView = m_iconView;
+        } else {
+            return QWidget::eventFilter(obj, event);
+        }
 
         switch (event->type()) {
         case QEvent::DragEnter: {
             auto* e = static_cast<QDragEnterEvent*>(event);
             if (e->mimeData()->hasUrls()) {
-                e->setDropAction(e->keyboardModifiers() & Qt::ControlModifier
+                e->setDropAction(e->modifiers() & Qt::ControlModifier
                                  ? Qt::CopyAction : Qt::MoveAction);
                 e->accept();
             } else {
@@ -653,7 +764,7 @@ private slots:
         case QEvent::DragMove: {
             auto* e = static_cast<QDragMoveEvent*>(event);
             if (e->mimeData()->hasUrls()) {
-                e->setDropAction(e->keyboardModifiers() & Qt::ControlModifier
+                e->setDropAction(e->modifiers() & Qt::ControlModifier
                                  ? Qt::CopyAction : Qt::MoveAction);
                 e->accept();
             } else {
@@ -663,16 +774,19 @@ private slots:
         }
         case QEvent::Drop: {
             auto* e = static_cast<QDropEvent*>(event);
-            if (!e->mimeData()->hasUrls()) { e->ignore(); return true; }
-            const bool copy = (e->keyboardModifiers() & Qt::ControlModifier) ||
+            if (!e->mimeData()->hasUrls()) {
+                e->ignore();
+                return true;
+            }
+            const bool copy = (e->modifiers() & Qt::ControlModifier) ||
                               (e->dropAction() == Qt::CopyAction);
-            // Determine destination: drop on a folder → use it; otherwise use current dir.
             QString destDir = m_currentPath;
-            const QModelIndex proxyIdx = m_view->indexAt(e->position().toPoint());
+            const QModelIndex proxyIdx = targetView->indexAt(e->position().toPoint());
             if (proxyIdx.isValid()) {
                 const QModelIndex srcIdx = m_proxy->mapToSource(proxyIdx);
-                if (m_model->isDir(srcIdx))
+                if (m_model->isDir(srcIdx)) {
                     destDir = m_model->filePath(srcIdx);
+                }
             }
             dropFiles(e->mimeData()->urls(), destDir, copy);
             e->acceptProposedAction();
@@ -685,537 +799,1230 @@ private slots:
     }
 
 private:
-    // ── Drop helper ────────────────────────────────────────────────────────────
+    void playFade()
+    {
+        const int dur = LiquidGlassManager::instance().effectiveAnimDuration(150);
+        if (dur <= 0 || !m_navAnim) return;
+        m_navAnim->stop();
+        m_fadeEffect->setEnabled(true);
+        m_navAnim->setDuration(dur);
+        m_navAnim->setStartValue(0.68);
+        m_navAnim->setEndValue(1.0);
+        m_navAnim->start();
+    }
+
+    void showContextMenu(QAbstractItemView* view, const QPoint& pos)
+    {
+        const QModelIndex proxyIdx = view->indexAt(pos);
+        QMenu menu(view);
+
+        if (proxyIdx.isValid()) {
+            const QModelIndex src = m_proxy->mapToSource(proxyIdx);
+            const QString path = m_model->filePath(src);
+            const bool isDir = m_model->isDir(src);
+
+            if (isDir) {
+                auto* openAct = menu.addAction(trKey("ctx.open"));
+                connect(openAct, &QAction::triggered, this, [this, path] { navigateTo(path); });
+            } else {
+                auto* openAct = menu.addAction(trKey("ctx.open"));
+                connect(openAct, &QAction::triggered, this, [path] {
+                    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+                });
+                auto* qlAct = menu.addAction(trKey("ctx.quicklook"));
+                connect(qlAct, &QAction::triggered, this, [this, path] { emit fileActivated(path); });
+            }
+
+            menu.addSeparator();
+            auto* cutAct  = menu.addAction(trKey("cmd.cut"));
+            auto* copyAct = menu.addAction(trKey("cmd.copy"));
+            connect(cutAct,  &QAction::triggered, this, [this] { copySelectedToClipboard(true); });
+            connect(copyAct, &QAction::triggered, this, [this] { copySelectedToClipboard(false); });
+            menu.addSeparator();
+            auto* renameAct = menu.addAction(trKey("ctx.rename_key"));
+            connect(renameAct, &QAction::triggered, this, &PandaFilePane::startRename);
+            auto* delAct = menu.addAction(trKey("ctx.delete_key"));
+            connect(delAct, &QAction::triggered, this, &PandaFilePane::deleteSelected);
+            menu.addSeparator();
+        }
+
+        auto* pasteAct = menu.addAction(trKey("cmd.paste"));
+        const QMimeData* clip = QApplication::clipboard()->mimeData();
+        pasteAct->setEnabled(clip && !clip->urls().isEmpty());
+        connect(pasteAct, &QAction::triggered, this, &PandaFilePane::pasteFromClipboard);
+        menu.addSeparator();
+        auto* newFolderAct = menu.addAction(trKey("ctx.new_folder"));
+        connect(newFolderAct, &QAction::triggered, this, &PandaFilePane::createNewFolder);
+
+        menu.exec(view->viewport()->mapToGlobal(pos));
+    }
+
     void dropFiles(const QList<QUrl>& urls, const QString& destDir, bool copy)
     {
         for (const QUrl& url : urls) {
             if (!url.isLocalFile()) continue;
-            const QString src  = url.toLocalFile();
-            const QString name = QFileInfo(src).fileName();
-            QString dst  = destDir + QLatin1Char('/') + name;
-
-            // Avoid overwriting: append (1), (2) … if needed.
-            if (QFileInfo::exists(dst)) {
-                const QString base = QFileInfo(src).completeBaseName();
-                const QString ext  = QFileInfo(src).suffix();
-                int n = 1;
-                do {
-                    dst = ext.isEmpty()
-                        ? QStringLiteral("%1/%2 (%3)").arg(destDir, base).arg(n++)
-                        : QStringLiteral("%1/%2 (%3).%4").arg(destDir, base).arg(n++).arg(ext);
-                } while (QFileInfo::exists(dst) && n < 1000);
+            const QString src = url.toLocalFile();
+            const QString dst = uniqueDestinationPath(destDir, QFileInfo(src).fileName());
+            QString err;
+            const bool ok = QFileInfo(src).isDir()
+                ? (copy ? safeCopyDir(src, dst, &err) : safeMoveDir(src, dst, &err))
+                : (copy ? safeCopyFile(src, dst, true, &err) : safeMoveFile(src, dst, &err));
+            if (!ok) {
+                QMessageBox::warning(this, QStringLiteral("PandaManager"), err);
             }
-
-            bool ok = false;
-            if (QFileInfo(src).isDir()) {
-                ok = copy ? copyDirRecursive(src, dst)
-                          : QDir().rename(src, dst);
-            } else {
-                ok = copy ? QFile::copy(src, dst)
-                          : QFile::rename(src, dst);
-            }
-            if (!ok)
-                qWarning() << "[DragDrop] Failed to" << (copy ? "copy" : "move")
-                           << src << "→" << dst;
         }
     }
 
-    static bool copyDirRecursive(const QString& src, const QString& dst)
+    void doNavigate(const QString& path, bool animate)
     {
-        QDir srcDir(src);
-        if (!srcDir.exists()) return false;
-        if (!QDir().mkpath(dst)) return false;
-        const auto entries = srcDir.entryInfoList(
-            QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden | QDir::System);
-        for (const QFileInfo& fi : entries) {
-            const QString dstPath = dst + QLatin1Char('/') + fi.fileName();
-            if (fi.isDir()) {
-                if (!copyDirRecursive(fi.filePath(), dstPath)) return false;
-            } else {
-                if (!QFile::copy(fi.filePath(), dstPath)) return false;
-            }
-        }
-        return true;
-    }
-
-    void doNavigate(const QString& path) {
         m_currentPath = path;
         const QModelIndex srcIdx = m_model->index(path);
-        m_view->setRootIndex(m_proxy->mapFromSource(srcIdx));
+        m_proxy->setActiveRoot(srcIdx);
+        const QModelIndex proxyRoot = m_proxy->mapFromSource(srcIdx);
+        m_treeView->setRootIndex(proxyRoot);
+        m_iconView->setRootIndex(proxyRoot);
+        if (m_viewStack->currentIndex() == 2) {
+            m_viewStack->setCurrentIndex(m_viewMode == ViewMode::Details ? 0 : 1);
+        }
+
+        if (animate) {
+            playFade();
+        }
+
         emit pathChanged(path);
-        // Update selection info
-        emit selectionInfo(QStringLiteral("0 elementi selezionati"));
+        m_statsTimer->start();
     }
 
-    QFileSystemModel*       m_model       = nullptr;
-    QSortFilterProxyModel*  m_proxy       = nullptr;
-    QTreeView*              m_view        = nullptr;
+    QFileSystemModel*       m_model          = nullptr;
+    DirFilterProxyModel*    m_proxy          = nullptr;
+    QStackedWidget*         m_viewStack      = nullptr;
+    FluentTreeView*         m_treeView       = nullptr;
+    FluentListView*         m_iconView       = nullptr;
+    QListWidget*            m_searchList     = nullptr;
+    FastSearchEngine*       m_searchEngine   = nullptr;
+    quint64                 m_activeSearchId = 0;
+    QString                 m_searchQuery;
+    QGraphicsOpacityEffect* m_fadeEffect     = nullptr;
+    QPropertyAnimation*     m_navAnim        = nullptr;
+    QTimer*                 m_statsTimer     = nullptr;
+    ViewMode                m_viewMode       = ViewMode::Details;
     QString                 m_currentPath;
     QStack<QString>         m_backStack;
     QStack<QString>         m_forwardStack;
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PandaMainWindow
+// PandaPaneContainer — Tabbed Explorer pane (Dolphin-style)
+// ─────────────────────────────────────────────────────────────────────────────
+class PandaPaneContainer : public QWidget {
+    Q_OBJECT
+public:
+    explicit PandaPaneContainer(QFileSystemModel* sharedModel,
+                                const QString& initialPath,
+                                QWidget* parent = nullptr)
+        : QWidget(parent)
+        , m_sharedModel(sharedModel)
+    {
+        auto* lay = new QVBoxLayout(this);
+        lay->setContentsMargins(0, 0, 0, 0);
+        lay->setSpacing(0);
+
+        m_tabs = new QTabWidget(this);
+        m_tabs->setObjectName(QStringLiteral("PaneTabs"));
+        m_tabs->setTabsClosable(true);
+        m_tabs->setMovable(true);
+        m_tabs->setDocumentMode(true);
+
+        m_newTabBtn = new QToolButton(m_tabs);
+        m_newTabBtn->setCursor(Qt::PointingHandCursor);
+        m_newTabBtn->setAutoRaise(true);
+        connect(m_newTabBtn, &QToolButton::clicked, this, [this] {
+            const QString p = activePane() ? activePane()->currentPath() : QDir::homePath();
+            addTab(p);
+        });
+        m_tabs->setCornerWidget(m_newTabBtn, Qt::TopRightCorner);
+
+        connect(m_tabs, &QTabWidget::tabCloseRequested, this, &PandaPaneContainer::closeTab);
+        connect(m_tabs, &QTabWidget::currentChanged, this, [this](int) {
+            emit activeTabChanged();
+            emit paneFocused();
+        });
+
+        lay->addWidget(m_tabs);
+        addTab(initialPath);
+    }
+
+    PandaFilePane* activePane() const
+    {
+        return qobject_cast<PandaFilePane*>(m_tabs->currentWidget());
+    }
+
+    int tabCount() const { return m_tabs->count(); }
+
+    void addTab(const QString& path)
+    {
+        auto* pane = new PandaFilePane(m_sharedModel, path, m_tabs);
+        pane->setViewMode(m_viewMode);
+        const int idx = m_tabs->addTab(pane, pane->tabTitle());
+        m_tabs->setCurrentIndex(idx);
+
+        connect(pane, &PandaFilePane::paneFocused, this, &PandaPaneContainer::paneFocused);
+        connect(pane, &PandaFilePane::fileActivated, this, &PandaPaneContainer::fileActivated);
+        connect(pane, &PandaFilePane::statsChanged, this, [this, pane] {
+            if (activePane() == pane) {
+                emit statsChanged();
+            }
+        });
+        connect(pane, &PandaFilePane::pathChanged, this, [this, pane](const QString&) {
+            const int i = m_tabs->indexOf(pane);
+            if (i >= 0) {
+                m_tabs->setTabText(i, pane->tabTitle());
+            }
+            if (activePane() == pane) {
+                emit activeTabChanged();
+            }
+        });
+        m_tabs->setTabsClosable(m_tabs->count() > 1);
+    }
+
+    void closeTab(int idx)
+    {
+        if (m_tabs->count() <= 1 || idx < 0 || idx >= m_tabs->count()) return;
+        QWidget* w = m_tabs->widget(idx);
+        m_tabs->removeTab(idx);
+        if (w) w->deleteLater();
+        m_tabs->setTabsClosable(m_tabs->count() > 1);
+        emit activeTabChanged();
+    }
+
+    void closeCurrentTab() { closeTab(m_tabs->currentIndex()); }
+
+    void setViewMode(PandaFilePane::ViewMode mode)
+    {
+        m_viewMode = mode;
+        for (int i = 0; i < m_tabs->count(); ++i) {
+            if (auto* p = qobject_cast<PandaFilePane*>(m_tabs->widget(i))) {
+                p->setViewMode(mode);
+            }
+        }
+    }
+
+    void setFilter(const QString& pattern, bool deepSearch)
+    {
+        if (auto* p = activePane()) {
+            p->setFilter(pattern, deepSearch);
+        }
+    }
+
+    void applyIconMetrics()
+    {
+        for (int i = 0; i < m_tabs->count(); ++i) {
+            if (auto* p = qobject_cast<PandaFilePane*>(m_tabs->widget(i))) {
+                p->applyIconMetrics();
+            }
+        }
+    }
+
+    void updateIcons(const QColor& fg)
+    {
+        m_newTabBtn->setIcon(PandaManager::fluentIcon(QStringLiteral("plus"), fg, 14));
+    }
+
+signals:
+    void paneFocused();
+    void activeTabChanged();
+    void statsChanged();
+    void fileActivated(const QString& path);
+
+private:
+    QFileSystemModel*       m_sharedModel = nullptr;
+    QTabWidget*             m_tabs        = nullptr;
+    QToolButton*            m_newTabBtn   = nullptr;
+    PandaFilePane::ViewMode m_viewMode    = PandaFilePane::ViewMode::Details;
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PandaMainWindow — Dolphin-organized Explorer + Detachable Desktop Windows
 // ─────────────────────────────────────────────────────────────────────────────
 class PandaMainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit PandaMainWindow(QWidget* parent = nullptr)
+    explicit PandaMainWindow(const QString& initialPath = QString(),
+                             McpServer* sharedMcp = nullptr,
+                             QWidget* parent = nullptr)
         : QMainWindow(parent)
-        , m_quickLook(new QuickLookDialog(this))
+        , m_mcpServer(sharedMcp)
+        , m_studio(new MediaStudioDialog(this))
     {
-        setWindowTitle(QStringLiteral("PandaManager"));
         setWindowIcon(QIcon(QStringLiteral(":/icons/panda_icon.png")));
-        setMinimumSize(1100, 640);
+        setMinimumSize(1080, 640);
+        resize(1300, 780);
 
-        setupMenuBar();
-        setupToolbar();
-        setupAddressBar();
+        m_sharedModel = new QFileSystemModel(this);
+#ifdef Q_OS_WIN
+        m_sharedModel->setRootPath(QString());
+#else
+        m_sharedModel->setRootPath(QStringLiteral("/"));
+#endif
+        m_sharedModel->setFilter(QDir::AllEntries | QDir::NoDotAndDotDot);
+
+        if (!m_mcpServer) {
+            m_mcpServer = new McpServer(this);
+            m_ownsMcp = true;
+            syncMcpServer();
+        }
+
+        setupCommandBar();
+        setupNavBar();
         setupSidebar();
-        setupCentralArea();
+        setupCentralArea(initialPath);
         setupStatusBar();
         setupGlobalShortcuts();
-        applyWindowsExplorerStyle();
 
+        retranslateUi();
+        applyTheme();
+
+        if (LiquidGlassManager::instance().startSplit()) {
+            QTimer::singleShot(0, this, &PandaMainWindow::toggleSplitPane);
+        }
+
+        connect(&TranslationManager::instance(), &TranslationManager::languageChanged,
+                this, &PandaMainWindow::retranslateUi);
+        connect(&LiquidGlassManager::instance(), &LiquidGlassManager::appearanceChanged,
+                this, &PandaMainWindow::applyTheme);
+        connect(&LiquidGlassManager::instance(), &LiquidGlassManager::mcpConfigChanged,
+                this, &PandaMainWindow::syncMcpServer);
+        connect(&ShortcutManager::instance(), &ShortcutManager::shortcutsChanged,
+                this, &PandaMainWindow::rebindShortcuts);
+        connect(&CloudServiceRegistry::instance(), &CloudServiceRegistry::servicesChanged,
+                this, &PandaMainWindow::rebuildSidebarItems);
+        connect(&AdaptiveCloudManager::instance(), &AdaptiveCloudManager::serviceStateChanged,
+                this, [this](const QString&, bool) { rebuildSidebarItems(); });
         connect(qApp->styleHints(), &QStyleHints::colorSchemeChanged,
-                this, &PandaMainWindow::applyWindowsExplorerStyle);
-
-        // Subtle one-time status message
-        QTimer::singleShot(4000, this, [this] {
-            m_statusLabel->setText(
-                QStringLiteral("♥ PandaManager v1.0.0 — supporta il progetto su Ko-fi!"));
-            QTimer::singleShot(7000, this, [this] { updateStatusBar(); });
+                this, &PandaMainWindow::applyTheme);
+        connect(m_studio, &MediaStudioDialog::closedDialog, this, [this] {
+            if (m_shortcuts.contains(QStringLiteral("quicklook"))) {
+                m_shortcuts.value(QStringLiteral("quicklook"))->setEnabled(true);
+            }
         });
     }
 
-private slots:
-    // ── Style / theme ─────────────────────────────────────────────────────────
-    void applyWindowsExplorerStyle() {
-        const bool dark = (qApp->styleHints()->colorScheme() == Qt::ColorScheme::Dark);
-        // Use system palette — only add subtle Explorer-like styling
-        const QString base = dark
-            ? QStringLiteral(
-                "QMainWindow { background: #202020; }"
-                "QDockWidget { background: #252525; }"
-                "QDockWidget::title { background: #1e1e1e; padding: 4px 8px; font-weight: 600; }"
-                "QToolBar { background: #2d2d2d; border-bottom: 1px solid #3a3a3a; spacing: 2px; }"
-                "QStatusBar { background: #1a1a1a; color: #aaaaaa; font-size: 11px; }"
-                "QListWidget { background: #252525; border: none; }"
-                "QListWidget::item { padding: 4px 8px; border-radius: 4px; }"
-                "QListWidget::item:selected { background: #0078d4; color: white; }"
-                "QListWidget::item:hover { background: #333333; }"
-                "QTreeView { background: #1e1e1e; alternate-background-color: #252525; border: none; }"
-                "QTreeView::item { padding: 2px; }"
-                "QTreeView::item:selected { background: #0078d4; color: white; }"
-                "QTreeView::item:hover { background: #2a2a2a; }"
-                "QHeaderView::section { background: #2d2d2d; border: none; border-right: 1px solid #3a3a3a; "
-                "                        padding: 4px 8px; font-weight: 600; }")
-            : QStringLiteral(
-                "QMainWindow { background: #f3f3f3; }"
-                "QDockWidget { background: #f3f3f3; }"
-                "QDockWidget::title { background: #e5e5e5; padding: 4px 8px; font-weight: 600; }"
-                "QToolBar { background: #f9f9f9; border-bottom: 1px solid #dcdcdc; spacing: 2px; }"
-                "QStatusBar { background: #f0f0f0; color: #555555; font-size: 11px; }"
-                "QListWidget { background: #f3f3f3; border: none; }"
-                "QListWidget::item { padding: 4px 8px; border-radius: 4px; }"
-                "QListWidget::item:selected { background: #cce4f7; color: #000; }"
-                "QListWidget::item:hover { background: #e5f1fb; }"
-                "QTreeView { background: white; alternate-background-color: #fafafa; border: none; }"
-                "QTreeView::item { padding: 2px; }"
-                "QTreeView::item:selected { background: #cce4f7; color: #000; }"
-                "QTreeView::item:hover { background: #e5f1fb; }"
-                "QHeaderView::section { background: #f3f3f3; border: none; border-right: 1px solid #dcdcdc; "
-                "                        padding: 4px 8px; font-weight: 600; }");
-        setStyleSheet(base);
+    void openSettingsWindow(bool showNow = true)
+    {
+        if (!m_settingsWin) {
+            m_settingsWin = new SettingsWindow(m_mcpServer, this);
+            connect(m_settingsWin, &SettingsWindow::viewModeChangedFromSettings,
+                    this, [this](bool iconsMode) {
+                setViewMode(iconsMode ? PandaFilePane::ViewMode::Icons
+                                      : PandaFilePane::ViewMode::Details);
+            });
+            connect(m_settingsWin, &SettingsWindow::hiddenFilesChangedFromSettings,
+                    this, [this](bool showHidden) {
+                const auto base = QDir::AllEntries | QDir::NoDotAndDotDot;
+                m_sharedModel->setFilter(showHidden ? (base | QDir::Hidden) : base);
+            });
+        }
+        m_settingsWin->syncViewState(
+            m_leftContainer->activePane()->viewMode() == PandaFilePane::ViewMode::Icons,
+            (m_sharedModel->filter() & QDir::Hidden) != 0);
+        if (showNow) {
+            m_settingsWin->showWithAnimation();
+        }
     }
 
-    // ── Navigation helpers ─────────────────────────────────────────────────────
-    void onPanePathChanged(const QString& path) {
-        m_addressBar->setPath(path);
-        setWindowTitle(QStringLiteral("PandaManager — %1").arg(path));
+    SettingsWindow* settingsWindow() const { return m_settingsWin; }
+
+protected:
+    void showEvent(QShowEvent* event) override
+    {
+        QMainWindow::showEvent(event);
+        LiquidGlassManager::instance().applyToWindow(
+            this, LiquidGlassManager::instance().isEnabled());
+    }
+
+    void paintEvent(QPaintEvent* event) override
+    {
+        Q_UNUSED(event);
+        QPainter painter(this);
+        LiquidGlassManager::instance().paintGlassBackdrop(
+            painter, rect(),
+            LiquidGlassManager::instance().isDarkEffective(),
+            LiquidGlassManager::instance().isEnabled(),
+            0);
+    }
+
+    bool eventFilter(QObject* obj, QEvent* event) override
+    {
+        if (obj == m_searchBox && m_searchWidthAnim) {
+            if (event->type() == QEvent::FocusIn) {
+                const int dur = LiquidGlassManager::instance().effectiveAnimDuration(170);
+                m_searchWidthAnim->stop();
+                if (dur <= 0) {
+                    m_searchBox->setMinimumWidth(300);
+                } else {
+                    m_searchWidthAnim->setDuration(dur);
+                    m_searchWidthAnim->setStartValue(m_searchBox->minimumWidth());
+                    m_searchWidthAnim->setEndValue(300);
+                    m_searchWidthAnim->start();
+                }
+            } else if (event->type() == QEvent::FocusOut && m_searchBox->text().isEmpty()) {
+                const int dur = LiquidGlassManager::instance().effectiveAnimDuration(170);
+                m_searchWidthAnim->stop();
+                if (dur <= 0) {
+                    m_searchBox->setMinimumWidth(240);
+                } else {
+                    m_searchWidthAnim->setDuration(dur);
+                    m_searchWidthAnim->setStartValue(m_searchBox->minimumWidth());
+                    m_searchWidthAnim->setEndValue(240);
+                    m_searchWidthAnim->start();
+                }
+            }
+        } else if (m_bookmarkList && obj == m_bookmarkList->viewport()) {
+            switch (event->type()) {
+            case QEvent::DragEnter: {
+                auto* e = static_cast<QDragEnterEvent*>(event);
+                if (e->mimeData()->hasUrls()) {
+                    e->setDropAction(e->modifiers() & Qt::ControlModifier
+                                     ? Qt::CopyAction : Qt::MoveAction);
+                    e->accept();
+                } else {
+                    e->ignore();
+                }
+                return true;
+            }
+            case QEvent::DragMove: {
+                auto* e = static_cast<QDragMoveEvent*>(event);
+                QListWidgetItem* item = m_bookmarkList->itemAt(e->position().toPoint());
+                if (e->mimeData()->hasUrls() && item && (item->flags() & Qt::ItemIsSelectable) &&
+                    !item->data(Qt::UserRole).toString().isEmpty()) {
+                    e->setDropAction(e->modifiers() & Qt::ControlModifier
+                                     ? Qt::CopyAction : Qt::MoveAction);
+                    e->accept();
+                } else {
+                    e->ignore();
+                }
+                return true;
+            }
+            case QEvent::Drop: {
+                auto* e = static_cast<QDropEvent*>(event);
+                QListWidgetItem* item = m_bookmarkList->itemAt(e->position().toPoint());
+                if (!e->mimeData()->hasUrls() || !item || !(item->flags() & Qt::ItemIsSelectable)) {
+                    e->ignore();
+                    return true;
+                }
+                const QString destDir = item->data(Qt::UserRole).toString();
+                if (destDir.isEmpty()) {
+                    e->ignore();
+                    return true;
+                }
+                if (!QDir(destDir).exists()) {
+                    QDir().mkpath(destDir);
+                }
+                const QString cloudId = item->data(Qt::UserRole + 4).toString();
+                if (!cloudId.isEmpty()) {
+                    for (const auto& svc : CloudServiceRegistry::instance().services()) {
+                        if (svc.id == cloudId) {
+                            AdaptiveCloudManager::instance().wakeService(svc.id, svc.endpoint, svc.token);
+                            AdaptiveCloudManager::instance().touchService(svc.id);
+                            break;
+                        }
+                    }
+                }
+                const bool copy = (e->modifiers() & Qt::ControlModifier) ||
+                                  (e->dropAction() == Qt::CopyAction);
+                for (const QUrl& url : e->mimeData()->urls()) {
+                    if (!url.isLocalFile()) continue;
+                    const QString src = url.toLocalFile();
+                    const QString dst = uniqueDestinationPath(destDir, QFileInfo(src).fileName());
+                    QString err;
+                    const bool ok = QFileInfo(src).isDir()
+                        ? (copy ? safeCopyDir(src, dst, &err) : safeMoveDir(src, dst, &err))
+                        : (copy ? safeCopyFile(src, dst, true, &err) : safeMoveFile(src, dst, &err));
+                    if (!ok) {
+                        QMessageBox::warning(this, QStringLiteral("PandaManager"), err);
+                    }
+                }
+                e->acceptProposedAction();
+                return true;
+            }
+            default:
+                break;
+            }
+        }
+        return QMainWindow::eventFilter(obj, event);
+    }
+
+private slots:
+    void syncMcpServer()
+    {
+        if (!m_ownsMcp || !m_mcpServer) return;
+        const auto& lg = LiquidGlassManager::instance();
+        m_mcpServer->setReadOnly(lg.mcpReadOnly());
+        if (lg.mcpTcpEnabled()) {
+            m_mcpServer->startTcp(lg.mcpPort());
+        } else {
+            m_mcpServer->stopTcp();
+        }
+    }
+
+    void applyTheme()
+    {
+        const auto& lg = LiquidGlassManager::instance();
+        const bool dark = lg.isDarkEffective();
+        const bool glass = lg.isEnabled();
+
+        lg.applyToWindow(this, glass);
+        setStyleSheet(lg.buildStyleSheet(dark, glass));
+
+        const QColor fg = dark ? QColor(232, 237, 245) : QColor(34, 40, 50);
+        const QColor acc = lg.accentColor(dark);
+
+        m_actCmdNew->setIcon(PandaManager::fluentIcon(QStringLiteral("new_folder"), acc, 17));
+        m_actCmdCut->setIcon(PandaManager::fluentIcon(QStringLiteral("cut"), fg, 17));
+        m_actCmdCopy->setIcon(PandaManager::fluentIcon(QStringLiteral("copy"), fg, 17));
+        m_actCmdPaste->setIcon(PandaManager::fluentIcon(QStringLiteral("paste"), fg, 17));
+        m_actCmdRename->setIcon(PandaManager::fluentIcon(QStringLiteral("rename"), fg, 17));
+        m_actCmdDelete->setIcon(PandaManager::fluentIcon(QStringLiteral("delete"), fg, 17));
+        m_actCmdDetails->setIcon(PandaManager::fluentIcon(QStringLiteral("details"), fg, 17));
+        m_actCmdIcons->setIcon(PandaManager::fluentIcon(QStringLiteral("icons"), fg, 17));
+        m_actSplitBtn->setIcon(PandaManager::fluentIcon(QStringLiteral("split"), fg, 17));
+        m_actDetachBtn->setIcon(PandaManager::fluentIcon(QStringLiteral("detach"), fg, 17));
+        m_actSettingsBtn->setIcon(PandaManager::fluentIcon(QStringLiteral("settings"), fg, 17));
+
+        m_btnBack->setIcon(PandaManager::fluentIcon(QStringLiteral("back"), fg, 16));
+        m_btnForward->setIcon(PandaManager::fluentIcon(QStringLiteral("forward"), fg, 16));
+        m_btnUp->setIcon(PandaManager::fluentIcon(QStringLiteral("up"), fg, 16));
+        m_btnRefresh->setIcon(PandaManager::fluentIcon(QStringLiteral("refresh"), fg, 16));
+
+        m_btnAddCloudSidebar->setIcon(PandaManager::fluentIcon(QStringLiteral("plus"), acc, 15));
+
+        m_leftContainer->updateIcons(fg);
+        m_leftContainer->applyIconMetrics();
+        if (m_rightContainer) {
+            m_rightContainer->updateIcons(fg);
+            m_rightContainer->applyIconMetrics();
+        }
+        m_studio->applyTheme();
+        if (m_settingsWin) {
+            m_settingsWin->applyTheme();
+        }
+        m_bookmarkList->viewport()->update();
+        update();
+    }
+
+    void retranslateUi()
+    {
+        m_actCmdNew->setText(trKey("cmd.new"));
+        m_actCmdCut->setText(trKey("cmd.cut"));
+        m_actCmdCopy->setText(trKey("cmd.copy"));
+        m_actCmdPaste->setText(trKey("cmd.paste"));
+        m_actCmdRename->setText(trKey("cmd.rename"));
+        m_actCmdDelete->setText(trKey("cmd.delete"));
+        m_actCmdDetails->setText(trKey("cmd.view_details"));
+        m_actCmdIcons->setText(trKey("cmd.view_icons"));
+        m_actSplitBtn->setText(trKey("cmd.split"));
+        m_actDetachBtn->setText(trKey("cmd.detach"));
+        m_actDetachBtn->setToolTip(trKey("cmd.detach_tip"));
+        m_actSettingsBtn->setText(trKey("settings.title"));
+        m_actSettingsBtn->setToolTip(trKey("settings.open_tip"));
+
+        m_btnBack->setToolTip(trKey("nav.back_tip"));
+        m_btnForward->setToolTip(trKey("nav.forward_tip"));
+        m_btnUp->setToolTip(trKey("nav.up_tip"));
+        m_btnRefresh->setToolTip(trKey("nav.refresh_tip"));
+
+        m_searchBox->setPlaceholderText(trKey("search.placeholder"));
+        m_searchBox->setAccessibleName(trKey("search.accessible"));
+        m_searchBox->setToolTip(trKey("search.tooltip"));
+        m_btnDeepSearch->setText(trKey("search.deep_label"));
+        m_btnDeepSearch->setToolTip(trKey("search.deep_tip"));
+
+        m_btnAddCloudSidebar->setText(trKey("cloud.add_sidebar"));
+
+        m_addressBar->retranslateUi();
+        m_studio->retranslateUi();
+        if (m_settingsWin) {
+            m_settingsWin->retranslateUi();
+        }
+
+        m_sidebarDock->setWindowTitle(trKey("sidebar.title"));
+        m_bookmarkList->setAccessibleName(trKey("sidebar.accessible"));
+        rebuildSidebarItems();
+
+        if (auto* pane = currentPane()) {
+            setWindowTitle(QStringLiteral("PandaManager — %1").arg(pane->currentPath()));
+            updateStatusBar();
+        }
+    }
+
+    void rebuildSidebarItems()
+    {
+        m_bookmarkList->clear();
+        auto addSection = [this](const QString& title) {
+            auto* item = new QListWidgetItem(title, m_bookmarkList);
+            item->setFlags(Qt::NoItemFlags);
+        };
+        auto addBookmark = [this](const QString& label, const char* iconName, const QString& path) {
+            auto* item = new QListWidgetItem(label, m_bookmarkList);
+            item->setData(Qt::UserRole, path);
+            item->setData(Qt::UserRole + 2, QString::fromUtf8(iconName));
+            item->setToolTip(path);
+        };
+
+        addSection(trKey("sidebar.quick_access"));
+        addBookmark(trKey("sidebar.home"),      "home",      QStandardPaths::writableLocation(QStandardPaths::HomeLocation));
+        addBookmark(trKey("sidebar.desktop"),   "desktop",   QStandardPaths::writableLocation(QStandardPaths::DesktopLocation));
+        addBookmark(trKey("sidebar.downloads"), "downloads", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+        addBookmark(trKey("sidebar.documents"), "documents", QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+
+        addSection(trKey("sidebar.this_pc"));
+        addBookmark(trKey("sidebar.pictures"),  "pictures",  QStandardPaths::writableLocation(QStandardPaths::PicturesLocation));
+        addBookmark(trKey("sidebar.music"),     "music",     QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
+        addBookmark(trKey("sidebar.videos"),    "videos",    QStandardPaths::writableLocation(QStandardPaths::MoviesLocation));
+        addBookmark(trKey("sidebar.root"),      "disk",      QDir::rootPath());
+
+        addSection(trKey("sidebar.cloud"));
+        for (const auto& svc : CloudServiceRegistry::instance().services()) {
+            auto* item = new QListWidgetItem(svc.label, m_bookmarkList);
+            item->setData(Qt::UserRole, svc.mountPath);
+            item->setData(Qt::UserRole + 2, QStringLiteral("cloud"));
+            item->setData(Qt::UserRole + 3, AdaptiveCloudManager::instance().isServiceOnline(svc.id));
+            item->setData(Qt::UserRole + 4, svc.id);
+            item->setToolTip(svc.endpoint.isEmpty() ? svc.mountPath
+                             : QStringLiteral("%1 (%2)").arg(svc.mountPath, svc.endpoint));
+        }
+    }
+
+    void updateNavButtons()
+    {
+        auto* pane = currentPane();
+        if (!pane) return;
+        m_btnBack->setEnabled(pane->canGoBack());
+        m_btnForward->setEnabled(pane->canGoForward());
+    }
+
+    void updateStatusBar()
+    {
+        auto* pane = currentPane();
+        if (!pane) return;
+        const int items = pane->itemCount();
+        const int selected = pane->selectedCount();
+        if (selected == 0) {
+            m_statusLabel->setText(trKey("status.items").arg(items));
+        } else if (selected == 1) {
+            m_statusLabel->setText(trKey("status.items_one")
+                .arg(items)
+                .arg(formatByteSize(pane->selectedTotalBytes())));
+        } else {
+            m_statusLabel->setText(trKey("status.items_multi")
+                .arg(items)
+                .arg(selected)
+                .arg(formatByteSize(pane->selectedTotalBytes())));
+        }
+    }
+
+    void setViewMode(PandaFilePane::ViewMode mode)
+    {
+        m_leftContainer->setViewMode(mode);
+        if (m_rightContainer) {
+            m_rightContainer->setViewMode(mode);
+        }
+        const bool isDetails = (mode == PandaFilePane::ViewMode::Details);
+        m_actCmdDetails->setChecked(isDetails);
+        m_actCmdIcons->setChecked(!isDetails);
+        if (m_settingsWin) {
+            m_settingsWin->syncViewState(!isDetails, (m_sharedModel->filter() & QDir::Hidden) != 0);
+        }
+    }
+
+    void toggleHiddenFiles()
+    {
+        const auto base = QDir::AllEntries | QDir::NoDotAndDotDot;
+        const bool nowHidden = (m_sharedModel->filter() & QDir::Hidden) == 0;
+        m_sharedModel->setFilter(nowHidden ? (base | QDir::Hidden) : base);
+        if (m_settingsWin) {
+            m_settingsWin->syncViewState(
+                m_leftContainer->activePane()->viewMode() == PandaFilePane::ViewMode::Icons,
+                nowHidden);
+        }
+    }
+
+    void toggleSplitPane()
+    {
+        m_splitMode = !m_splitMode;
+        m_actSplitBtn->setChecked(m_splitMode);
+
+        if (m_splitMode && !m_rightContainer) {
+            const QString startPath = m_leftContainer->activePane()
+                ? m_leftContainer->activePane()->currentPath()
+                : QDir::homePath();
+            m_rightContainer = new PandaPaneContainer(m_sharedModel, startPath, m_splitter);
+            m_rightContainer->setViewMode(m_leftContainer->activePane()->viewMode());
+            m_rightContainer->updateIcons(
+                LiquidGlassManager::instance().isDarkEffective()
+                    ? QColor(232, 237, 245) : QColor(34, 40, 50));
+            connectContainerSignals(m_rightContainer);
+            m_splitter->addWidget(m_rightContainer);
+        }
+
+        if (!m_rightContainer) return;
+
+        const int dur = LiquidGlassManager::instance().effectiveAnimDuration(200);
+        const int halfW = qMax(260, m_splitter->width() / 2);
+        if (dur <= 0) {
+            m_rightContainer->setVisible(m_splitMode);
+            if (m_splitMode) {
+                m_splitter->setSizes({halfW, halfW});
+            } else {
+                m_activeContainer = m_leftContainer;
+                syncActivePaneUI();
+            }
+            return;
+        }
+
+        if (!m_splitAnim) {
+            m_splitAnim = new QVariantAnimation(this);
+            m_splitAnim->setEasingCurve(QEasingCurve::OutQuart);
+            connect(m_splitAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& val) {
+                const int rightW = val.toInt();
+                const int total = qMax(200, m_splitter->width());
+                m_splitter->setSizes({qMax(120, total - rightW), rightW});
+            });
+            connect(m_splitAnim, &QVariantAnimation::finished, this, [this] {
+                if (!m_splitMode && m_rightContainer) {
+                    m_rightContainer->setVisible(false);
+                    m_activeContainer = m_leftContainer;
+                    syncActivePaneUI();
+                }
+            });
+        }
+
+        m_splitAnim->stop();
+        m_splitAnim->setDuration(dur);
+        if (m_splitMode) {
+            m_rightContainer->setVisible(true);
+            m_splitAnim->setStartValue(0);
+            m_splitAnim->setEndValue(halfW);
+        } else {
+            const QList<int> cur = m_splitter->sizes();
+            const int curRight = (cur.size() > 1 && cur[1] > 0) ? cur[1] : halfW;
+            m_splitAnim->setStartValue(curRight);
+            m_splitAnim->setEndValue(0);
+        }
+        m_splitAnim->start();
+    }
+
+    void detachToSeparateWindow()
+    {
+        QString targetPath = QDir::homePath();
+        if (m_splitMode && m_rightContainer && m_rightContainer->activePane()) {
+            targetPath = m_rightContainer->activePane()->currentPath();
+            toggleSplitPane();
+        } else if (m_activeContainer && m_activeContainer->tabCount() > 1 && m_activeContainer->activePane()) {
+            targetPath = m_activeContainer->activePane()->currentPath();
+            m_activeContainer->closeCurrentTab();
+        } else if (currentPane()) {
+            targetPath = currentPane()->currentPath();
+        }
+
+        auto* win = new PandaMainWindow(targetPath, m_mcpServer, nullptr);
+        win->setAttribute(Qt::WA_DeleteOnClose, true);
+        win->move(pos() + QPoint(44, 44));
+        win->show();
+    }
+
+    void onFileActivated(const QString& path)
+    {
+        m_studio->openFile(path);
+        if (m_shortcuts.contains(QStringLiteral("quicklook"))) {
+            m_shortcuts.value(QStringLiteral("quicklook"))->setEnabled(false);
+        }
+        m_studio->showWithAnimation();
+    }
+
+    void triggerQuickLook()
+    {
+        auto* pane = currentPane();
+        if (!pane) return;
+        if (qobject_cast<QLineEdit*>(QApplication::focusWidget())) return;
+        const QString path = pane->currentSelectedFilePath();
+        if (!path.isEmpty() && QFileInfo(path).isFile()) {
+            onFileActivated(path);
+        }
+    }
+
+    void rebindShortcuts()
+    {
+        const auto& sm = ShortcutManager::instance();
+        for (auto it = m_shortcuts.cbegin(); it != m_shortcuts.cend(); ++it) {
+            it.value()->setKey(sm.sequence(it.key()));
+        }
+    }
+
+private:
+    PandaFilePane* currentPane() const
+    {
+        return m_activeContainer ? m_activeContainer->activePane() : nullptr;
+    }
+
+    void setupCommandBar()
+    {
+        m_commandBar = addToolBar(QStringLiteral("CommandBar"));
+        m_commandBar->setObjectName(QStringLiteral("CommandBar"));
+        m_commandBar->setMovable(false);
+        m_commandBar->setFloatable(false);
+        m_commandBar->setIconSize(QSize(17, 17));
+        m_commandBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+
+        m_actCmdNew = m_commandBar->addAction(QString(), this, [this] {
+            if (auto* p = currentPane()) p->createNewFolder();
+        });
+        m_commandBar->addSeparator();
+
+        m_actCmdCut = m_commandBar->addAction(QString(), this, [this] {
+            if (auto* p = currentPane()) p->copySelectedToClipboard(true);
+        });
+        m_actCmdCopy = m_commandBar->addAction(QString(), this, [this] {
+            if (auto* p = currentPane()) p->copySelectedToClipboard(false);
+        });
+        m_actCmdPaste = m_commandBar->addAction(QString(), this, [this] {
+            if (auto* p = currentPane()) p->pasteFromClipboard();
+        });
+        m_actCmdRename = m_commandBar->addAction(QString(), this, [this] {
+            if (auto* p = currentPane()) p->startRename();
+        });
+        m_actCmdDelete = m_commandBar->addAction(QString(), this, [this] {
+            if (auto* p = currentPane()) p->deleteSelected();
+        });
+
+        auto* spacer = new QWidget(m_commandBar);
+        spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        m_commandBar->addWidget(spacer);
+
+        m_actCmdDetails = m_commandBar->addAction(QString());
+        m_actCmdDetails->setCheckable(true);
+        m_actCmdDetails->setChecked(true);
+        connect(m_actCmdDetails, &QAction::triggered, this, [this] {
+            setViewMode(PandaFilePane::ViewMode::Details);
+        });
+
+        m_actCmdIcons = m_commandBar->addAction(QString());
+        m_actCmdIcons->setCheckable(true);
+        connect(m_actCmdIcons, &QAction::triggered, this, [this] {
+            setViewMode(PandaFilePane::ViewMode::Icons);
+        });
+
+        m_commandBar->addSeparator();
+
+        m_actSplitBtn = m_commandBar->addAction(QString());
+        m_actSplitBtn->setCheckable(true);
+        connect(m_actSplitBtn, &QAction::triggered, this, &PandaMainWindow::toggleSplitPane);
+
+        m_actDetachBtn = m_commandBar->addAction(QString(), this, &PandaMainWindow::detachToSeparateWindow);
+
+        m_actSettingsBtn = m_commandBar->addAction(QString(), this, [this] {
+            openSettingsWindow(true);
+        });
+
+        addToolBarBreak(Qt::TopToolBarArea);
+    }
+
+    void setupNavBar()
+    {
+        m_navBar = addToolBar(QStringLiteral("NavigationBar"));
+        m_navBar->setObjectName(QStringLiteral("NavigationBar"));
+        m_navBar->setMovable(false);
+        m_navBar->setFloatable(false);
+
+        auto* navHost = new QWidget(m_navBar);
+        auto* lay = new QHBoxLayout(navHost);
+        lay->setContentsMargins(0, 2, 0, 2);
+        lay->setSpacing(6);
+
+        auto makeNavBtn = [navHost]() {
+            auto* b = new QToolButton(navHost);
+            b->setFixedSize(32, 32);
+            b->setIconSize(QSize(16, 16));
+            b->setCursor(Qt::PointingHandCursor);
+            return b;
+        };
+
+        m_btnBack = makeNavBtn();
+        m_btnBack->setEnabled(false);
+        connect(m_btnBack, &QToolButton::clicked, this, [this] {
+            if (auto* p = currentPane()) p->goBack();
+        });
+
+        m_btnForward = makeNavBtn();
+        m_btnForward->setEnabled(false);
+        connect(m_btnForward, &QToolButton::clicked, this, [this] {
+            if (auto* p = currentPane()) p->goForward();
+        });
+
+        m_btnUp = makeNavBtn();
+        connect(m_btnUp, &QToolButton::clicked, this, [this] {
+            if (auto* p = currentPane()) p->goUp();
+        });
+
+        m_btnRefresh = makeNavBtn();
+        connect(m_btnRefresh, &QToolButton::clicked, this, [this] {
+            if (auto* p = currentPane()) p->refresh();
+        });
+
+        m_addressBar = new AddressBar(navHost);
+        m_addressBar->setPath(QDir::homePath());
+        m_addressBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        connect(m_addressBar, &AddressBar::pathEntered, this, [this](const QString& p) {
+            if (auto* pane = currentPane()) pane->navigateTo(p);
+        });
+        connect(m_addressBar, &AddressBar::pathSegmentClicked, this, [this](const QString& p) {
+            if (auto* pane = currentPane()) pane->navigateTo(p);
+        });
+
+        // Foto 3 fixed: balanced AddressBar (stretch 5) vs SearchBox (minWidth 240, stretch 2)
+        m_searchBox = new QLineEdit(navHost);
+        m_searchBox->setClearButtonEnabled(true);
+        m_searchBox->setMinimumWidth(240);
+        m_searchBox->setMaximumWidth(360);
+        m_searchBox->setFixedHeight(34);
+        m_searchBox->installEventFilter(this);
+
+        m_searchWidthAnim = new QPropertyAnimation(m_searchBox, "minimumWidth", this);
+        m_searchWidthAnim->setEasingCurve(QEasingCurve::OutCubic);
+
+        m_btnDeepSearch = new QToolButton(navHost);
+        m_btnDeepSearch->setCheckable(true);
+        m_btnDeepSearch->setFixedHeight(34);
+        m_btnDeepSearch->setCursor(Qt::PointingHandCursor);
+
+        auto triggerFilter = [this] {
+            const QString q = m_searchBox->text().trimmed();
+            const bool deep = m_btnDeepSearch->isChecked();
+            m_leftContainer->setFilter(q, deep);
+            if (m_rightContainer) {
+                m_rightContainer->setFilter(q, deep);
+            }
+        };
+
+        auto* searchTimer = new QTimer(this);
+        searchTimer->setSingleShot(true);
+        searchTimer->setInterval(200);
+        connect(m_searchBox, &QLineEdit::textChanged, searchTimer, [searchTimer] { searchTimer->start(); });
+        connect(searchTimer, &QTimer::timeout, this, triggerFilter);
+        connect(m_btnDeepSearch, &QToolButton::toggled, this, triggerFilter);
+
+        lay->addWidget(m_btnBack);
+        lay->addWidget(m_btnForward);
+        lay->addWidget(m_btnUp);
+        lay->addWidget(m_btnRefresh);
+        lay->addSpacing(4);
+        lay->addWidget(m_addressBar, 5);
+        lay->addWidget(m_searchBox, 2);
+        lay->addWidget(m_btnDeepSearch);
+
+        m_navBar->addWidget(navHost);
+    }
+
+    void setupSidebar()
+    {
+        m_sidebarDock = new QDockWidget(this);
+        m_sidebarDock->setObjectName(QStringLiteral("SidebarDock"));
+        m_sidebarDock->setAllowedAreas(Qt::LeftDockWidgetArea);
+        m_sidebarDock->setFeatures(QDockWidget::NoDockWidgetFeatures);
+        m_sidebarDock->setTitleBarWidget(new QWidget(m_sidebarDock));
+        m_sidebarDock->setMinimumWidth(210);
+        m_sidebarDock->setMaximumWidth(265);
+
+        // Dolphin-style isolated rounded frosted section card
+        auto* wrapper = new QWidget(m_sidebarDock);
+        auto* wrapLay = new QVBoxLayout(wrapper);
+        wrapLay->setContentsMargins(10, 8, 6, 8);
+        wrapLay->setSpacing(0);
+
+        auto* card = new QFrame(wrapper);
+        card->setObjectName(QStringLiteral("DolphinSectionCard"));
+        auto* cardLay = new QVBoxLayout(card);
+        cardLay->setContentsMargins(4, 6, 4, 8);
+        cardLay->setSpacing(6);
+
+        m_bookmarkList = new QListWidget(card);
+        m_bookmarkList->setObjectName(QStringLiteral("SidebarList"));
+        m_bookmarkList->setFrameShape(QFrame::NoFrame);
+        m_bookmarkList->setMouseTracking(true);
+        m_bookmarkList->setAcceptDrops(true);
+        m_bookmarkList->viewport()->setAcceptDrops(true);
+        m_bookmarkList->viewport()->installEventFilter(this);
+        m_bookmarkList->setItemDelegate(new FluentSidebarDelegate(m_bookmarkList));
+
+        auto navFromItem = [this](QListWidgetItem* item) {
+            if (!item || !(item->flags() & Qt::ItemIsSelectable)) return;
+            const QString cloudId = item->data(Qt::UserRole + 4).toString();
+            if (!cloudId.isEmpty()) {
+                for (const auto& svc : CloudServiceRegistry::instance().services()) {
+                    if (svc.id == cloudId) {
+                        AdaptiveCloudManager::instance().wakeService(svc.id, svc.endpoint, svc.token);
+                        AdaptiveCloudManager::instance().touchService(svc.id);
+                        break;
+                    }
+                }
+            }
+            const QString path = item->data(Qt::UserRole).toString();
+            if (!path.isEmpty() && currentPane()) {
+                if (!QDir(path).exists()) {
+                    QDir().mkpath(path);
+                }
+                currentPane()->navigateTo(path);
+            }
+        };
+        connect(m_bookmarkList, &QListWidget::itemClicked,   this, navFromItem);
+        connect(m_bookmarkList, &QListWidget::itemActivated, this, navFromItem);
+
+        // Foto 7: Add Cloud Service button directly under Cloud section
+        m_btnAddCloudSidebar = new QPushButton(card);
+        m_btnAddCloudSidebar->setCursor(Qt::PointingHandCursor);
+        connect(m_btnAddCloudSidebar, &QPushButton::clicked, this, [this] {
+            AddCloudServiceDialog dlg(this);
+            dlg.exec();
+        });
+
+        cardLay->addWidget(m_bookmarkList, 1);
+        cardLay->addWidget(m_btnAddCloudSidebar);
+        wrapLay->addWidget(card);
+
+        m_sidebarDock->setWidget(wrapper);
+        addDockWidget(Qt::LeftDockWidgetArea, m_sidebarDock);
+    }
+
+    void setupCentralArea(const QString& initialPath)
+    {
+        auto* container = new QWidget(this);
+        auto* lay = new QVBoxLayout(container);
+        lay->setContentsMargins(2, 8, 10, 8);
+        lay->setSpacing(0);
+
+        m_splitter = new QSplitter(Qt::Horizontal, container);
+        m_splitter->setHandleWidth(6);
+        m_splitter->setChildrenCollapsible(false);
+
+        const QString startDir = (!initialPath.isEmpty() && QDir(initialPath).exists())
+            ? QDir::cleanPath(initialPath)
+            : QDir::homePath();
+        m_leftContainer = new PandaPaneContainer(m_sharedModel, startDir, m_splitter);
+        m_activeContainer = m_leftContainer;
+        connectContainerSignals(m_leftContainer);
+        m_splitter->addWidget(m_leftContainer);
+
+        lay->addWidget(m_splitter);
+        setCentralWidget(container);
+    }
+
+    void connectContainerSignals(PandaPaneContainer* c)
+    {
+        connect(c, &PandaPaneContainer::paneFocused, this, [this, c] {
+            if (m_activeContainer != c) {
+                m_activeContainer = c;
+                syncActivePaneUI();
+            }
+        });
+        connect(c, &PandaPaneContainer::activeTabChanged, this, [this, c] {
+            if (m_activeContainer == c) {
+                syncActivePaneUI();
+            }
+        });
+        connect(c, &PandaPaneContainer::statsChanged, this, [this, c] {
+            if (m_activeContainer == c) {
+                updateStatusBar();
+            }
+        });
+        connect(c, &PandaPaneContainer::fileActivated, this, &PandaMainWindow::onFileActivated);
+    }
+
+    void syncActivePaneUI()
+    {
+        auto* pane = currentPane();
+        if (!pane) return;
+        const QString p = pane->currentPath();
+        for (const auto& svc : CloudServiceRegistry::instance().services()) {
+            if (!svc.mountPath.isEmpty() && p.startsWith(svc.mountPath)) {
+                AdaptiveCloudManager::instance().touchService(svc.id);
+            }
+        }
+        m_addressBar->setPath(p);
+        setWindowTitle(QStringLiteral("PandaManager — %1").arg(p));
         updateNavButtons();
         updateStatusBar();
     }
 
-    void updateNavButtons() {
-        m_actBack->setEnabled(m_activePane->canGoBack());
-        m_actForward->setEnabled(m_activePane->canGoForward());
-    }
-
-    void updateStatusBar() {
-        const QString path = m_activePane->currentPath();
-        QDir dir(path);
-        const int count = static_cast<int>(dir.entryList(
-            QDir::AllEntries | QDir::NoDotAndDotDot).size());
-        m_statusLabel->setText(QStringLiteral("%1 elementi").arg(count));
-        m_pathLabel->setText(path);
-    }
-
-    void toggleSplitPane() {
-        m_splitMode = !m_splitMode;
-        m_rightPane->setVisible(m_splitMode);
-        if (m_splitMode && !m_rightPane->view()->rootIndex().isValid())
-            m_rightPane->navigateTo(m_leftPane->currentPath());
-        m_actSplit->setChecked(m_splitMode);
-    }
-
-    void onFileActivated(const QString& path) {
-        // Space / double-click on file → QuickLook
-        m_quickLook->previewFile(path);
-        m_spaceShortcut->setEnabled(false);
-        connect(m_quickLook, &QDialog::finished, this, [this] {
-            m_spaceShortcut->setEnabled(true);
-        }, Qt::SingleShotConnection);
-        m_quickLook->show();
-        m_quickLook->raise();
-    }
-
-    void triggerQuickLook() {
-        // Space → preview selected file in active pane
-        const QModelIndex proxyIdx = m_activePane->view()->currentIndex();
-        if (!proxyIdx.isValid()) return;
-        const QModelIndex srcIdx = m_activePane->proxy()->mapToSource(proxyIdx);
-        const QString path = m_activePane->model()->filePath(srcIdx);
-        if (QFileInfo(path).isFile()) onFileActivated(path);
-    }
-
-private:
-    // ── Menu bar ───────────────────────────────────────────────────────────────
-    void setupMenuBar() {
-        // File menu
-        auto* fileMenu = menuBar()->addMenu(QStringLiteral("&File"));
-        fileMenu->addAction(style()->standardIcon(QStyle::SP_FileDialogNewFolder),
-            QStringLiteral("&Nuova cartella\tCtrl+Shift+N"), this, [this] {
-                // delegate to active pane's context menu action
-            });
-        fileMenu->addSeparator();
-        fileMenu->addAction(QStringLiteral("&Chiudi"), this, &QMainWindow::close, QKeySequence::Close);
-
-        // View menu
-        auto* viewMenu = menuBar()->addMenu(QStringLiteral("&Visualizza"));
-        m_actSplit = viewMenu->addAction(QStringLiteral("Doppio pannello (&F3)"));
-        m_actSplit->setCheckable(true);
-        connect(m_actSplit, &QAction::triggered, this, &PandaMainWindow::toggleSplitPane);
-
-        viewMenu->addSeparator();
-        auto* hiddenAct = viewMenu->addAction(QStringLiteral("Mostra file nascosti\tCtrl+H"));
-        hiddenAct->setCheckable(true);
-        connect(hiddenAct, &QAction::triggered, this, [this] {
-            m_leftPane->toggleHidden();
-            m_rightPane->toggleHidden();
-        });
-
-        // Help menu
-        auto* helpMenu = menuBar()->addMenu(QStringLiteral("&?"));
-        helpMenu->addAction(QStringLiteral("Supporta su Ko-fi ☕"), this, [] {
-            QDesktopServices::openUrl(QUrl(QStringLiteral("https://ko-fi.com/d4ruerk1")));
-        });
-        helpMenu->addAction(QStringLiteral("Informazioni su PandaManager"), this, [this] {
-            QMessageBox::about(this, QStringLiteral("PandaManager"),
-                QStringLiteral("<b>PandaManager v1.0.0</b><br>"
-                               "File manager moderno per CachyOS / KDE Plasma 6<br><br>"
-                               "Creato da <b>d4ruerk1</b><br>"
-                               "<a href='https://github.com/d4ruerk1/PandaManager'>GitHub</a>"));
-        });
-    }
-
-    // ── Toolbar ────────────────────────────────────────────────────────────────
-    void setupToolbar() {
-        auto* tb = addToolBar(QStringLiteral("Navigazione"));
-        tb->setMovable(false);
-        tb->setIconSize(QSize(20, 20));
-        tb->setToolButtonStyle(Qt::ToolButtonIconOnly);
-
-        m_actBack = tb->addAction(style()->standardIcon(QStyle::SP_ArrowBack),
-            QStringLiteral("Indietro"));
-        m_actBack->setToolTip(QStringLiteral("Indietro (Alt+←)"));
-        m_actBack->setEnabled(false);
-        connect(m_actBack, &QAction::triggered, this, [this] {
-            m_activePane->goBack();
-        });
-
-        m_actForward = tb->addAction(style()->standardIcon(QStyle::SP_ArrowForward),
-            QStringLiteral("Avanti"));
-        m_actForward->setToolTip(QStringLiteral("Avanti (Alt+→)"));
-        m_actForward->setEnabled(false);
-        connect(m_actForward, &QAction::triggered, this, [this] {
-            m_activePane->goForward();
-        });
-
-        auto* actUp = tb->addAction(style()->standardIcon(QStyle::SP_ArrowUp),
-            QStringLiteral("Su"));
-        actUp->setToolTip(QStringLiteral("Cartella superiore (Alt+↑)"));
-        connect(actUp, &QAction::triggered, this, [this] {
-            m_activePane->goUp();
-        });
-
-        tb->addSeparator();
-
-        // Search box (debounced, 300 ms)
-        auto* searchBox = new QLineEdit(tb);
-        searchBox->setPlaceholderText(QStringLiteral("🔍 Cerca…"));
-        searchBox->setClearButtonEnabled(true);
-        searchBox->setMaximumWidth(230);
-        searchBox->setMinimumWidth(150);
-        searchBox->setAccessibleName(QStringLiteral("Ricerca file"));
-        searchBox->setToolTip(QStringLiteral("Filtra per nome (wildcards: *, ?)"));
-        searchBox->setStyleSheet(QStringLiteral(
-            "QLineEdit { border-radius: 12px; padding: 3px 10px; border: 1px solid palette(mid); }"
-            "QLineEdit:focus { border: 1px solid palette(highlight); }"));
-        tb->addWidget(searchBox);
-
-        auto* searchTimer = new QTimer(this);
-        searchTimer->setSingleShot(true);
-        searchTimer->setInterval(300);
-        connect(searchBox, &QLineEdit::textChanged, searchTimer, [searchTimer] { searchTimer->start(); });
-        connect(searchTimer, &QTimer::timeout, this, [this, searchBox] {
-            const QString p = searchBox->text().trimmed();
-            m_leftPane->setFilter(p);
-            m_rightPane->setFilter(p);
-        });
-
-        tb->addSeparator();
-
-        // Split pane button
-        auto* splitBtn = tb->addAction(style()->standardIcon(QStyle::SP_ToolBarVerticalExtensionButton),
-            QStringLiteral("Doppio pannello (F3)"));
-        splitBtn->setCheckable(true);
-        connect(splitBtn, &QAction::triggered, this, &PandaMainWindow::toggleSplitPane);
-        m_actSplit = splitBtn; // re-use the same action
-
-        tb->addSeparator();
-
-        // Ko-fi donate
-        auto* donateBtn = new QPushButton(QStringLiteral("☕ Supporta"), tb);
-        donateBtn->setFlat(true);
-        donateBtn->setCursor(Qt::PointingHandCursor);
-        donateBtn->setToolTip(QStringLiteral("Supporta PandaManager su Ko-fi — grazie! ♥"));
-        donateBtn->setStyleSheet(QStringLiteral(
-            "QPushButton { color: #e8853d; font-weight: 600; padding: 2px 8px; border-radius: 4px; }"
-            "QPushButton:hover { background: rgba(232,133,61,0.12); text-decoration: underline; }"));
-        connect(donateBtn, &QPushButton::clicked, this, [] {
-            QDesktopServices::openUrl(QUrl(QStringLiteral("https://ko-fi.com/d4ruerk1")));
-        });
-        tb->addWidget(donateBtn);
-    }
-
-    // ── Address bar (second toolbar row) ──────────────────────────────────────
-    void setupAddressBar() {
-        auto* addrBar = new QToolBar(QStringLiteral("Barra indirizzo"), this);
-        addrBar->setMovable(false);
-        addrBar->setFloatable(false);
-        addToolBar(Qt::TopToolBarArea, addrBar);
-        // Force it below the main toolbar
-        insertToolBarBreak(addrBar);
-
-        m_addressBar = new AddressBar(addrBar);
-        m_addressBar->setPath(QDir::homePath());
-        m_addressBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        m_addressBar->setFixedHeight(28);
-
-        addrBar->addWidget(m_addressBar);
-
-        connect(m_addressBar, &AddressBar::pathEntered, this, [this](const QString& p) {
-            m_activePane->navigateTo(p);
-        });
-        connect(m_addressBar, &AddressBar::pathSegmentClicked, this, [this](const QString& p) {
-            m_activePane->navigateTo(p);
-        });
-    }
-
-    // ── Sidebar (like Windows Explorer nav pane) ──────────────────────────────
-    void setupSidebar() {
-        auto* dock = new QDockWidget(QStringLiteral("Navigazione"), this);
-        dock->setObjectName(QStringLiteral("SidebarDock"));
-        dock->setAllowedAreas(Qt::LeftDockWidgetArea);
-        dock->setFeatures(QDockWidget::DockWidgetMovable);
-        dock->setMinimumWidth(180);
-        dock->setMaximumWidth(280);
-
-        auto* sideWidget = new QWidget(dock);
-        auto* sideLayout = new QVBoxLayout(sideWidget);
-        sideLayout->setContentsMargins(0, 4, 0, 4);
-        sideLayout->setSpacing(0);
-
-        m_bookmarkList = new QListWidget(sideWidget);
-        m_bookmarkList->setFrameShape(QFrame::NoFrame);
-        m_bookmarkList->setSpacing(0);
-        m_bookmarkList->setAccessibleName(QStringLiteral("Pannello di navigazione"));
-
-        // Section helper
-        auto addSection = [&](const QString& title) {
-            auto* item = new QListWidgetItem(title, m_bookmarkList);
-            item->setFlags(Qt::NoItemFlags);
-            QFont f = item->font();
-            f.setBold(true);
-            f.setPointSizeF(f.pointSizeF() * 0.85);
-            item->setFont(f);
-            item->setForeground(QApplication::palette().color(QPalette::Mid));
-        };
-
-        auto addBookmark = [&](const QString& icon, const QString& label, const QString& path) {
-            auto* item = new QListWidgetItem(icon + QLatin1Char(' ') + label, m_bookmarkList);
-            item->setData(Qt::UserRole, path);
-            item->setToolTip(path);
-            item->setToolTip(label);
-        };
-
-        addSection(QStringLiteral("⭐  Preferiti"));
-        addBookmark(QStringLiteral("🏠"), QStringLiteral("Home"),
-            QStandardPaths::writableLocation(QStandardPaths::HomeLocation));
-        addBookmark(QStringLiteral("🖥"), QStringLiteral("Desktop"),
-            QStandardPaths::writableLocation(QStandardPaths::DesktopLocation));
-        addBookmark(QStringLiteral("⬇"), QStringLiteral("Download"),
-            QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
-        addBookmark(QStringLiteral("📄"), QStringLiteral("Documenti"),
-            QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
-
-        addSection(QStringLiteral("📁  Questo PC"));
-        addBookmark(QStringLiteral("🖼"), QStringLiteral("Immagini"),
-            QStandardPaths::writableLocation(QStandardPaths::PicturesLocation));
-        addBookmark(QStringLiteral("🎵"), QStringLiteral("Musica"),
-            QStandardPaths::writableLocation(QStandardPaths::MusicLocation));
-        addBookmark(QStringLiteral("🎬"), QStringLiteral("Video"),
-            QStandardPaths::writableLocation(QStandardPaths::MoviesLocation));
-        addBookmark(QStringLiteral("💾"), QStringLiteral("Filesystem Root"),
-            QStringLiteral("/"));
-
-        addSection(QStringLiteral("☁️  Cloud"));
-        addBookmark(QStringLiteral("☁"), QStringLiteral("Cloud (rclone)"),
-            QStandardPaths::writableLocation(QStandardPaths::HomeLocation) + QStringLiteral("/Cloud"));
-
-        connect(m_bookmarkList, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
-            const QString path = item->data(Qt::UserRole).toString();
-            if (!path.isEmpty()) m_activePane->navigateTo(path);
-        });
-
-        sideLayout->addWidget(m_bookmarkList);
-        dock->setWidget(sideWidget);
-        addDockWidget(Qt::LeftDockWidgetArea, dock);
-    }
-
-    // ── Central area: two panes ────────────────────────────────────────────────
-    void setupCentralArea() {
-        m_splitter = new QSplitter(Qt::Horizontal, this);
-        m_splitter->setHandleWidth(1);
-
-        m_leftPane  = new PandaFilePane(m_splitter);
-        m_rightPane = new PandaFilePane(m_splitter);
-        m_rightPane->setVisible(false);
-
-        m_activePane = m_leftPane;
-
-        // Connect left pane
-        connect(m_leftPane, &PandaFilePane::pathChanged, this, [this](const QString& p) {
-            if (m_activePane == m_leftPane) {
-                m_addressBar->setPath(p);
-                setWindowTitle(QStringLiteral("PandaManager — %1").arg(p));
-                updateNavButtons();
-                updateStatusBar();
-            }
-        });
-        connect(m_leftPane, &PandaFilePane::fileActivated, this, &PandaMainWindow::onFileActivated);
-        connect(m_leftPane->view(), &QTreeView::pressed, this, [this] { m_activePane = m_leftPane; });
-
-        // Connect right pane
-        connect(m_rightPane, &PandaFilePane::pathChanged, this, [this](const QString& p) {
-            if (m_activePane == m_rightPane) {
-                m_addressBar->setPath(p);
-                setWindowTitle(QStringLiteral("PandaManager — %1").arg(p));
-                updateNavButtons();
-                updateStatusBar();
-            }
-        });
-        connect(m_rightPane, &PandaFilePane::fileActivated, this, &PandaMainWindow::onFileActivated);
-        connect(m_rightPane->view(), &QTreeView::pressed, this, [this] { m_activePane = m_rightPane; });
-
-        m_splitter->addWidget(m_leftPane);
-        m_splitter->addWidget(m_rightPane);
-        m_splitter->setSizes({500, 500});
-
-        setCentralWidget(m_splitter);
-    }
-
-    // ── Status bar ─────────────────────────────────────────────────────────────
-    void setupStatusBar() {
-        m_statusLabel = new QLabel(QStringLiteral("Pronto"), this);
-        m_pathLabel   = new QLabel(QDir::homePath(), this);
-        m_pathLabel->setStyleSheet(QStringLiteral("color: palette(mid); font-size: 10px;"));
+    void setupStatusBar()
+    {
+        // Foto 6: Only item counts & selected count + size on bottom-left (no path!)
+        m_statusLabel = new QLabel(this);
         m_progress = new QProgressBar(this);
         m_progress->setVisible(false);
-        m_progress->setMaximumWidth(180);
+        m_progress->setMaximumWidth(160);
         m_progress->setTextVisible(true);
 
         statusBar()->addWidget(m_statusLabel);
-        statusBar()->addWidget(new QLabel(QStringLiteral("  |  "), this));
-        statusBar()->addWidget(m_pathLabel, 1);
         statusBar()->addPermanentWidget(m_progress);
     }
 
-    // ── Global shortcuts ───────────────────────────────────────────────────────
-    void setupGlobalShortcuts() {
-        // F3 — toggle split pane
-        auto* f3 = new QShortcut(QKeySequence(Qt::Key_F3), this);
-        connect(f3, &QShortcut::activated, this, &PandaMainWindow::toggleSplitPane);
+    void setupGlobalShortcuts()
+    {
+        const auto& sm = ShortcutManager::instance();
+        auto bind = [this, &sm](const QString& id, QWidget* scope, auto slot) {
+            auto* sc = new QShortcut(sm.sequence(id), scope);
+            if (scope != this) {
+                sc->setContext(Qt::WidgetWithChildrenShortcut);
+            }
+            connect(sc, &QShortcut::activated, this, slot);
+            m_shortcuts.insert(id, sc);
+        };
 
-        // Ctrl+H — toggle hidden files
-        auto* ctrlH = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_H), this);
-        connect(ctrlH, &QShortcut::activated, this, [this] {
-            m_leftPane->toggleHidden();
-            m_rightPane->toggleHidden();
+        bind(QStringLiteral("split"), this, &PandaMainWindow::toggleSplitPane);
+        bind(QStringLiteral("new_tab"), this, [this] {
+            if (m_activeContainer && currentPane()) {
+                m_activeContainer->addTab(currentPane()->currentPath());
+            }
         });
-
-        // Alt+Left — back
-        auto* altLeft = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Left), this);
-        connect(altLeft, &QShortcut::activated, this, [this] { m_activePane->goBack(); });
-
-        // Alt+Right — forward
-        auto* altRight = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Right), this);
-        connect(altRight, &QShortcut::activated, this, [this] { m_activePane->goForward(); });
-
-        // Alt+Up — up
-        auto* altUp = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_Up), this);
-        connect(altUp, &QShortcut::activated, this, [this] { m_activePane->goUp(); });
-
-        // Space — QuickLook
-        m_spaceShortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
-        connect(m_spaceShortcut, &QShortcut::activated, this, &PandaMainWindow::triggerQuickLook);
+        bind(QStringLiteral("close_tab"), this, [this] {
+            if (m_activeContainer) m_activeContainer->closeCurrentTab();
+        });
+        bind(QStringLiteral("detach"), this, &PandaMainWindow::detachToSeparateWindow);
+        bind(QStringLiteral("location"), this, [this] { m_addressBar->focusEdit(); });
+        bind(QStringLiteral("search"), this, [this] {
+            m_searchBox->setFocus();
+            m_searchBox->selectAll();
+        });
+        bind(QStringLiteral("hidden"), this, &PandaMainWindow::toggleHiddenFiles);
+        bind(QStringLiteral("new_folder"), this, [this] {
+            if (auto* p = currentPane()) p->createNewFolder();
+        });
+        bind(QStringLiteral("rename"), m_splitter, [this] {
+            if (auto* p = currentPane()) p->startRename();
+        });
+        bind(QStringLiteral("refresh"), this, [this] {
+            if (auto* p = currentPane()) p->refresh();
+        });
+        bind(QStringLiteral("settings"), this, [this] { openSettingsWindow(true); });
+        bind(QStringLiteral("back"), this, [this] {
+            if (auto* p = currentPane()) p->goBack();
+        });
+        bind(QStringLiteral("forward"), this, [this] {
+            if (auto* p = currentPane()) p->goForward();
+        });
+        bind(QStringLiteral("up"), this, [this] {
+            if (auto* p = currentPane()) p->goUp();
+        });
+        bind(QStringLiteral("quicklook"), m_splitter, &PandaMainWindow::triggerQuickLook);
     }
 
-    // ── Members ────────────────────────────────────────────────────────────────
-    AddressBar*         m_addressBar    = nullptr;
-    QSplitter*          m_splitter      = nullptr;
-    PandaFilePane*      m_leftPane      = nullptr;
-    PandaFilePane*      m_rightPane     = nullptr;
-    PandaFilePane*      m_activePane    = nullptr;
-    bool                m_splitMode     = false;
+    QFileSystemModel*   m_sharedModel        = nullptr;
+    McpServer*          m_mcpServer          = nullptr;
+    bool                m_ownsMcp            = false;
+    SettingsWindow*     m_settingsWin        = nullptr;
+    MediaStudioDialog*  m_studio             = nullptr;
 
-    QListWidget*        m_bookmarkList  = nullptr;
-    QLabel*             m_statusLabel   = nullptr;
-    QLabel*             m_pathLabel     = nullptr;
-    QProgressBar*       m_progress      = nullptr;
+    QToolBar*           m_commandBar         = nullptr;
+    QToolBar*           m_navBar             = nullptr;
+    AddressBar*         m_addressBar         = nullptr;
+    QLineEdit*          m_searchBox          = nullptr;
+    QToolButton*        m_btnDeepSearch      = nullptr;
+    QPropertyAnimation* m_searchWidthAnim    = nullptr;
+    QSplitter*          m_splitter           = nullptr;
+    PandaPaneContainer* m_leftContainer      = nullptr;
+    PandaPaneContainer* m_rightContainer     = nullptr;
+    PandaPaneContainer* m_activeContainer    = nullptr;
+    QVariantAnimation*  m_splitAnim          = nullptr;
+    bool                m_splitMode          = false;
 
-    QAction*            m_actBack       = nullptr;
-    QAction*            m_actForward    = nullptr;
-    QAction*            m_actSplit      = nullptr;
+    QDockWidget*        m_sidebarDock        = nullptr;
+    QListWidget*        m_bookmarkList       = nullptr;
+    QPushButton*        m_btnAddCloudSidebar = nullptr;
+    QLabel*             m_statusLabel        = nullptr;
+    QProgressBar*       m_progress           = nullptr;
 
-    QuickLookDialog*    m_quickLook     = nullptr;
-    QShortcut*          m_spaceShortcut = nullptr;
+    QAction*            m_actCmdNew          = nullptr;
+    QAction*            m_actCmdCut          = nullptr;
+    QAction*            m_actCmdCopy         = nullptr;
+    QAction*            m_actCmdPaste        = nullptr;
+    QAction*            m_actCmdRename       = nullptr;
+    QAction*            m_actCmdDelete       = nullptr;
+    QAction*            m_actCmdDetails      = nullptr;
+    QAction*            m_actCmdIcons        = nullptr;
+    QAction*            m_actSplitBtn        = nullptr;
+    QAction*            m_actDetachBtn       = nullptr;
+    QAction*            m_actSettingsBtn     = nullptr;
+
+    QToolButton*        m_btnBack            = nullptr;
+    QToolButton*        m_btnForward         = nullptr;
+    QToolButton*        m_btnUp              = nullptr;
+    QToolButton*        m_btnRefresh         = nullptr;
+
+    QMap<QString, QShortcut*> m_shortcuts;
 };
 
 #include "main.moc"
 
 int main(int argc, char* argv[])
 {
+    // Headless AI MCP Server mode (stdio JSON-RPC 2.0)
+    for (int i = 1; i < argc; ++i) {
+        if (qstrcmp(argv[i], "--mcp-server") == 0) {
+            QCoreApplication coreApp(argc, argv);
+            coreApp.setOrganizationName(QStringLiteral("CachyOS"));
+            coreApp.setApplicationName(QStringLiteral("PandaManager"));
+            coreApp.setApplicationVersion(QStringLiteral("1.0.0"));
+            LiquidGlassManager::instance().init();
+            McpServer server;
+            server.setReadOnly(LiquidGlassManager::instance().mcpReadOnly());
+            return server.runStdio();
+        }
+    }
+
     QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("CachyOS"));
     app.setApplicationName(QStringLiteral("PandaManager"));
     app.setApplicationVersion(QStringLiteral("1.0.0"));
 
+    TranslationManager::instance().init();
+    LiquidGlassManager::instance().init();
+    ShortcutManager::instance().init();
+    CloudServiceRegistry::instance().init();
+    AdaptiveCloudManager::instance().init();
     PandaManager::AuditLog::instance().open();
 
-    PandaMainWindow win;
-    win.show();
+    const QStringList args = app.arguments();
+    QString initialPath;
+    const qsizetype pathIdx = args.indexOf(QStringLiteral("--path"));
+    if (pathIdx >= 0 && pathIdx + 1 < args.size()) {
+        initialPath = args.at(pathIdx + 1);
+    }
+
+    PandaMainWindow win(initialPath);
+
+    const qsizetype ssIdx = args.indexOf(QStringLiteral("--screenshot"));
+    const qsizetype ssSetIdx = args.indexOf(QStringLiteral("--screenshot-settings"));
+
+    if (ssSetIdx >= 0 && ssSetIdx + 1 < args.size()) {
+        win.show();
+        win.openSettingsWindow(true);
+        const QString outPath = args.at(ssSetIdx + 1);
+        QTimer::singleShot(300, &win, [&win, &app, outPath] {
+            if (auto* sw = win.settingsWindow()) {
+                sw->grab().save(outPath);
+            }
+            app.quit();
+        });
+    } else {
+        win.show();
+        if (ssIdx >= 0 && ssIdx + 1 < args.size()) {
+            const QString outPath = args.at(ssIdx + 1);
+            QTimer::singleShot(300, &win, [&win, &app, outPath] {
+                win.grab().save(outPath);
+                app.quit();
+            });
+        }
+    }
+
     return app.exec();
 }

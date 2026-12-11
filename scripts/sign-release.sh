@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # PandaManager v1.0.0 — Script firma GPG release tarball
 # Uso: ./scripts/sign-release.sh <tarball> [gpg-key-id]
 

@@ -1,6 +1,6 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 // PandaManager v1.0.0 — UI Automated Tests
-// SPDX-FileCopyrightText: 2026 d4ruerk1 <https://github.com/d4ruerk1/PandaManager>
+// SPDX-FileCopyrightText: 2026 d4ruerk <https://github.com/d4ruerk/PandaManager>
 
 #include <QtTest>
 #include <QApplication>
@@ -12,7 +12,18 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QDockWidget>
+#include <QDialog>
 #include <QPushButton>
+#include <QSet>
+#include <QTemporaryDir>
+#include <QFileSystemModel>
+#include <QSortFilterProxyModel>
+#include <QItemSelectionModel>
+#include "TranslationManager.hpp"
+#include "LiquidGlassStyle.hpp"
+#include "SafeFileOps.hpp"
+#include "FastSearchEngine.hpp"
+#include "McpServer.hpp"
 
 // ─────────────────────────────────────────────────────────────────────────────
 // UITests — QTest::mouseClick / QTest::keyClick automated UI tests
@@ -225,6 +236,179 @@ private slots:
         QCOMPARE(bookmarks.accessibleName(),       QString("Segnalibri"));
         QVERIFY(!toolbar->accessibleDescription().isEmpty());
         QVERIFY(!bookmarks.accessibleDescription().isEmpty());
+    }
+
+    // ── Test: 10 lingue supportate e traduzioni distinte ────────────────────
+    void testTranslationAll10Languages()
+    {
+        auto& tm = PandaManager::TranslationManager::instance();
+        tm.init();
+
+        const auto& langs = PandaManager::TranslationManager::supportedLanguages();
+        QCOMPARE(langs.size(), 10);
+
+        QSet<QString> seenCodes;
+        QSet<QString> seenValues;
+        for (const auto& info : langs) {
+            seenCodes.insert(info.code);
+            tm.setLanguage(info.code);
+            QCOMPARE(tm.effectiveLanguage(), info.code);
+            const QString val = tm.trKey(QStringLiteral("menu.view"));
+            QVERIFY(!val.isEmpty());
+            QVERIFY(val != QLatin1String("menu.view"));
+            seenValues.insert(val);
+        }
+        QCOMPARE(seenCodes.size(), 10);
+        QVERIFY(seenValues.size() >= 9);
+
+        // Ripristina auto
+        tm.setLanguage(QStringLiteral("auto"));
+    }
+
+    // ── Test: layout RTL automatico per lingua araba ────────────────────────
+    void testArabicRtlDirection()
+    {
+        auto& tm = PandaManager::TranslationManager::instance();
+        tm.setLanguage(QStringLiteral("ar"));
+        QVERIFY(tm.isRtl());
+        QCOMPARE(QApplication::layoutDirection(), Qt::RightToLeft);
+
+        tm.setLanguage(QStringLiteral("it"));
+        QVERIFY(!tm.isRtl());
+        QCOMPARE(QApplication::layoutDirection(), Qt::LeftToRight);
+
+        tm.setLanguage(QStringLiteral("auto"));
+    }
+
+    // ── Test: Liquid Glass attivo di default e QSS valido ───────────────────
+    void testLiquidGlassDefaultEnabled()
+    {
+        auto& lg = PandaManager::LiquidGlassManager::instance();
+        lg.init();
+        QVERIFY(lg.isEnabled());
+
+        const QString lightQss = lg.buildStyleSheet(false, true);
+        const QString darkQss  = lg.buildStyleSheet(true, true);
+        QVERIFY(!lightQss.isEmpty());
+        QVERIFY(!darkQss.isEmpty());
+        QVERIFY(lightQss.contains(QStringLiteral("AddressBar")));
+        QVERIFY(darkQss.contains(QStringLiteral("QTreeView")));
+    }
+
+    // ── Test: SafeFileOps atomic write, verified copy & cycle guard ─────────
+    void testSafeFileOpsIntegrity()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString fileA = dir.filePath(QStringLiteral("hello.txt"));
+        const QByteArray payload("PandaManager atomic data integrity check 123456");
+        QVERIFY(PandaManager::SafeFileOps::atomicWriteFile(fileA, payload));
+
+        const QString fileB = dir.filePath(QStringLiteral("copy.txt"));
+        QVERIFY(PandaManager::SafeFileOps::safeCopyFile(fileA, fileB, true));
+        QCOMPARE(PandaManager::SafeFileOps::computeSha256(fileA),
+                 PandaManager::SafeFileOps::computeSha256(fileB));
+
+        // Guard against copying folder into itself
+        const QString sub = dir.filePath(QStringLiteral("sub"));
+        QVERIFY(QDir().mkpath(sub));
+        QVERIFY(!PandaManager::SafeFileOps::safeCopyDir(sub, sub + QStringLiteral("/nested")));
+    }
+
+    // ── Test: FastSearchEngine pure-RAM search & SSD skip dirs ──────────────
+    void testFastSearchEngine()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("docs"))));
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("node_modules/pkg"))));
+        QVERIFY(PandaManager::SafeFileOps::atomicWriteFile(
+            dir.filePath(QStringLiteral("docs/report_2026.txt")), "ok"));
+        QVERIFY(PandaManager::SafeFileOps::atomicWriteFile(
+            dir.filePath(QStringLiteral("node_modules/pkg/report_2026.txt")), "skip"));
+
+        PandaManager::FastSearchEngine engine;
+        const QStringList hits = engine.searchSync(dir.path(), QStringLiteral("report_2026"));
+        QCOMPARE(hits.size(), 1);
+        QVERIFY(hits.first().endsWith(QStringLiteral("docs/report_2026.txt")));
+    }
+
+    // ── Test: MCP JSON-RPC 2.0 protocol & read-only guard ───────────────────
+    void testMcpServerJsonRpc()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(PandaManager::SafeFileOps::atomicWriteFile(
+            dir.filePath(QStringLiteral("note.txt")), "mcp-hello"));
+
+        PandaManager::McpServer srv;
+        srv.setReadOnly(true);
+
+        QJsonObject initReq;
+        initReq.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+        initReq.insert(QStringLiteral("id"), 1);
+        initReq.insert(QStringLiteral("method"), QStringLiteral("initialize"));
+        const QJsonObject initResp = srv.handleRequest(initReq);
+        QCOMPARE(initResp.value(QStringLiteral("result")).toObject()
+                     .value(QStringLiteral("serverInfo")).toObject()
+                     .value(QStringLiteral("name")).toString(),
+                 QStringLiteral("PandaManager"));
+
+        // Verify read-only blocks write_file_text
+        QJsonObject args;
+        args.insert(QStringLiteral("path"), dir.filePath(QStringLiteral("blocked.txt")));
+        args.insert(QStringLiteral("content"), QStringLiteral("nope"));
+        QJsonObject params;
+        params.insert(QStringLiteral("name"), QStringLiteral("write_file_text"));
+        params.insert(QStringLiteral("arguments"), args);
+        QJsonObject writeReq;
+        writeReq.insert(QStringLiteral("jsonrpc"), QStringLiteral("2.0"));
+        writeReq.insert(QStringLiteral("id"), 2);
+        writeReq.insert(QStringLiteral("method"), QStringLiteral("tools/call"));
+        writeReq.insert(QStringLiteral("params"), params);
+        const QJsonObject writeResp = srv.handleRequest(writeReq);
+        QVERIFY(writeResp.value(QStringLiteral("result")).toObject()
+                    .value(QStringLiteral("isError")).toBool());
+        QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("blocked.txt"))));
+    }
+
+    // ── Test: drag & drop MIME data per esportazione verso app esterne ──────
+    void testBidirectionalDragMimeData()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString f1 = dir.filePath(QStringLiteral("alpha.txt"));
+        const QString f2 = dir.filePath(QStringLiteral("beta.bin"));
+        QVERIFY(PandaManager::SafeFileOps::atomicWriteFile(f1, "a"));
+        QVERIFY(PandaManager::SafeFileOps::atomicWriteFile(f2, "b"));
+
+        QFileSystemModel fsModel;
+        const QModelIndex rootSrc = fsModel.setRootPath(dir.path());
+        QSortFilterProxyModel proxy;
+        proxy.setSourceModel(&fsModel);
+
+        PandaManager::FluentTreeView view;
+        view.setModel(&proxy);
+        view.setSelectionMode(QAbstractItemView::ExtendedSelection);
+
+        // Wait briefly for QFileSystemModel directory load
+        QTRY_VERIFY_WITH_TIMEOUT(fsModel.index(f1).isValid() && fsModel.index(f2).isValid(), 3000);
+        const QModelIndex p1 = proxy.mapFromSource(fsModel.index(f1));
+        const QModelIndex p2 = proxy.mapFromSource(fsModel.index(f2));
+        QVERIFY(p1.isValid() && p2.isValid());
+        view.setRootIndex(proxy.mapFromSource(rootSrc));
+        view.selectionModel()->select(p1, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        view.selectionModel()->select(p2, QItemSelectionModel::Select | QItemSelectionModel::Rows);
+
+        QMimeData* mime = PandaManager::buildLocalFileMimeData(&view);
+        QVERIFY(mime != nullptr);
+        QVERIFY(mime->hasUrls());
+        QCOMPARE(mime->urls().size(), 2);
+        QVERIFY(mime->urls().at(0).isLocalFile());
+        QVERIFY(mime->hasText());
+        QVERIFY(mime->text().contains(f1));
+        QVERIFY(mime->text().contains(f2));
+        delete mime;
     }
 };
 

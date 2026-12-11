@@ -1,11 +1,11 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Contributing to PandaManager
 
 ## Developer Certificate of Origin (DCO)
 
 By contributing, you certify that:
 1. The contribution was created by you, or you have the right to submit it.
-2. The contribution is licensed under Apache-2.0.
+2. The contribution is licensed under GPL-3.0-or-later (GNU General Public License v3.0 or later).
 
 Sign your commits: `git commit -s`
 

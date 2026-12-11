@@ -1,8 +1,8 @@
 publiccodeYmlVersion: "0.3"
 name: PandaManager
 applicationSuite: PandaManager
-url: "https://github.com/d4ruerk1/PandaManager"
-releaseDate: "2026-10-24"
+url: "https://github.com/d4ruerk/PandaManager"
+releaseDate: "2026-12-11"
 softwareVersion: "1.0.0"
 developmentStatus: development
 softwareType: standalone/desktop
@@ -17,31 +17,33 @@ description:
     shortDescription: "File manager Next-Gen Dual-Pane & Hybrid per KDE Plasma 6"
     longDescription: >
       PandaManager è un file manager moderno a doppio pannello per CachyOS e KDE Plasma 6.
-      Supporta anteprima multimediale avanzata, cloud integrato (rclone), gestione dispositivi
-      via UDisks2, trasferimenti thread-safe e glass morphism UI. Conforme a GDPR,
-      D.Lgs. 196/2003, CRA EU 2024/2847, Legge Stanca n. 4/2004, CAD D.Lgs. 82/2005,
-      EN 301 549 e D.Lgs. 138/2024 (NIS2).
-    documentation: "https://github.com/d4ruerk1/PandaManager/blob/main/README.md"
-    apiDocumentation: "https://github.com/d4ruerk1/PandaManager/blob/main/Doxyfile"
+      Supporta stile minimal Windows 11 con Liquid Glass attivo di default, 10 lingue automatiche,
+      anteprima multimediale avanzata, cloud integrato (rclone), gestione dispositivi
+      via UDisks2 e trasferimenti thread-safe. Conforme a GPL-3.0-or-later, GDPR,
+      D.Lgs. 196/2003, CRA EU 2024/2847, Legge Stanca n. 4/2004, CAD D.Lgs. 82/2005 Art. 69,
+      EN 301 549, Legge 633/1941 e D.Lgs. 138/2024 (NIS2).
+    documentation: "https://github.com/d4ruerk/PandaManager/blob/main/README.md"
+    apiDocumentation: "https://github.com/d4ruerk/PandaManager/blob/main/Doxyfile"
   en:
     shortDescription: "Next-Gen Dual-Pane file manager for KDE Plasma 6"
     longDescription: >
       PandaManager is a modern dual-pane file manager for CachyOS and KDE Plasma 6.
-      Features advanced media preview, integrated cloud (rclone), device management
-      via UDisks2, thread-safe transfers, and glass morphism UI. Compliant with GDPR,
+      Features minimal Windows 11 Explorer design with default Liquid Glass, automatic 10-language
+      localization, advanced media preview, integrated cloud (rclone), device management
+      via UDisks2, and thread-safe transfers. Compliant with GPL-3.0-or-later, GDPR,
       Italian Privacy Code (D.Lgs. 196/2003), EU CRA 2024/2847, Italian Accessibility
-      Law 4/2004 (Legge Stanca), CAD D.Lgs. 82/2005, EN 301 549, and D.Lgs. 138/2024 (NIS2).
-    documentation: "https://github.com/d4ruerk1/PandaManager/blob/main/README.md"
-    apiDocumentation: "https://github.com/d4ruerk1/PandaManager/blob/main/Doxyfile"
+      Law 4/2004 (Legge Stanca), CAD D.Lgs. 82/2005 Art. 69, EN 301 549, Law 633/1941, and D.Lgs. 138/2024 (NIS2).
+    documentation: "https://github.com/d4ruerk/PandaManager/blob/main/README.md"
+    apiDocumentation: "https://github.com/d4ruerk/PandaManager/blob/main/Doxyfile"
 
 legal:
-  license: Apache-2.0
+  license: GPL-3.0-or-later
   authorsFile: "NOTICE"
 
 maintenance:
   contacts:
-    - name: d4ruerk1
-      github: "https://github.com/d4ruerk1"
+    - name: d4ruerk
+      github: "https://github.com/d4ruerk"
   type: community
 
 localisation:
@@ -49,6 +51,14 @@ localisation:
   availableLanguages:
     - it
     - en
+    - ru
+    - de
+    - fr
+    - es
+    - ja
+    - ar
+    - hi
+    - zh
 
 # Estensione italiana (publiccode.yml spec AgID / Developers Italia)
 it:

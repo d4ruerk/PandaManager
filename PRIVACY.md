@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- SPDX-FileCopyrightText: 2026 PandaManager Contributors -->
 
 # Informativa sulla Privacy — PandaManager
@@ -17,7 +17,7 @@ soggetto commerciale centralizzato. Il titolare del trattamento è **l'utente fi
 che installa ed esegue il software sul proprio dispositivo.
 
 Manutentore del progetto (contatto tecnico):  
-**d4ruerk1** — <https://github.com/d4ruerk1/PandaManager>
+**d4ruerk** — <https://github.com/d4ruerk/PandaManager>
 
 ---
 
@@ -104,7 +104,7 @@ Resta salva la possibilità di adire le vie giurisdizionali ordinarie (Art. 79 G
 ## 8. Contatti per la privacy
 
 Per domande sulla gestione dei dati nel codice sorgente:  
-**GitHub Issues / Discussions:** <https://github.com/d4ruerk1/PandaManager/issues>
+**GitHub Issues / Discussions:** <https://github.com/d4ruerk/PandaManager/issues>
 
 Per segnalazioni di vulnerabilità relative alla privacy, seguire la procedura
 di Coordinated Vulnerability Disclosure in [SECURITY.md](SECURITY.md).

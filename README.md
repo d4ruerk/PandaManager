@@ -1,5 +1,5 @@
 <!--
-SPDX-License-Identifier: Apache-2.0
+SPDX-License-Identifier: GPL-3.0-or-later
 SPDX-FileCopyrightText: 2026 PandaManager Contributors
 -->
 
@@ -8,7 +8,7 @@ SPDX-FileCopyrightText: 2026 PandaManager Contributors
   <h1>🐼 PandaManager</h1>
   <p><strong>File manager Next-Gen Dual-Pane & Hybrid per CachyOS / KDE Plasma 6</strong></p>
 
-  [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+  [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
   [![C++20](https://img.shields.io/badge/C%2B%2B-20-informational)](#)
   [![Qt6](https://img.shields.io/badge/Qt-6.7-green)](#)
   [![KDE Frameworks 6](https://img.shields.io/badge/KF6-6.x-blue)](#)
@@ -27,11 +27,14 @@ SPDX-FileCopyrightText: 2026 PandaManager Contributors
 
 | Feature | Dettaglio |
 |---------|-----------|
-| **Dual-Pane** | Pannello doppio (F3), navigazione a colonne stile Finder |
-| **Glass morphism** | UI traslucida con blur KDE (Wayland + X11) |
-| **Cloud ibrido** | Google Drive, OneDrive, Dropbox, MEGA, pCloud, Proton Drive, WebDAV, SFTP, SMB, NFS, MinIO, S3 — via rclone |
-| **Media Preview** | Immagini RAW, video (FFmpeg), audio+tag (TagLib), chiptune (libopenmpt) |
-| **Sicurezza** | seccomp-bpf, privilege separation, audit log cifrato, cancellazione sicura DoD/Gutmann |
+| **Esplora File Minimal** | Interfaccia ispirata a Esplora File Windows 11 con barra comandi, breadcrumb, viste Dettagli/Icone e animazioni fluide |
+| **Dual-Pane** | Pannello doppio (F3) con inizializzazione lazy, modello condiviso e transizione animata |
+| **Liquid Glass (default ON)** | Superfici traslucide con blur KDE (`KF6::WindowSystem` su Wayland/X11) e highlight speculari Light/Dark |
+| **10 Lingue Automatiche** | Rilevamento automatico della lingua di sistema: IT, EN, RU, DE, FR, ES, JA, AR (RTL), HI, ZH |
+| **Cloud ibrido adattivo** | Connettori nativi `Qt6::Network` (HTTPS/WebDAV, Google Drive, MEGA, Proton Drive, OneDrive, NAS) a consumo **0% a riposo**, risveglio su richiesta e timer adattivo (base 15 min, apprendimento dopo 7 giorni per servizio) |
+| **Media & File Studio** | Riproduzione video/audio nativa (`Qt6::Multimedia`), parser puro C++20 per tag ID3v2/FLAC/OGG/Opus e anteprime RAW (`NativeMediaReader`), visualizzatore testo/hex |
+| **Drag & Drop bidirezionale** | Trascinamento completo file e cartelle **interno ↔ esterno** dalle viste Dettagli, Icone e dalla barra laterale / Cloud |
+| **Sicurezza** | Scritture atomiche (`SafeFileOps`), verifica SHA-256/512, cancellazione sicura, audit log |
 | **GDPR Art. 17** | Zero telemetria, cancellazione sicura su richiesta |
 | **Accessibilità** | AT-SPI2, WCAG 2.1 AA, EN 301 549, Legge Stanca n. 4/2004 |
 
@@ -40,18 +43,10 @@ SPDX-FileCopyrightText: 2026 PandaManager Contributors
 ## Dipendenze
 
 ### Runtime
-- Qt 6.7+ (`Qt6::Core`, `Qt6::Gui`, `Qt6::Widgets`, `Qt6::DBus`, `Qt6::Multimedia`)
-- KDE Frameworks 6 (`KF6::CoreAddons`, `KF6::I18n`, `KF6::KIO`, `KF6::Solid`, `KF6::Wallet`)
-- `rclone` ≥ 1.67
-- `libavformat`, `libavcodec`, `libavutil`, `libswscale` (FFmpeg ≥ 6)
-- `libraw` ≥ 0.21
-- `taglib` ≥ 2.0
-- `libopenmpt` ≥ 0.7
+- Qt 6.7+ (`Qt6::Core`, `Qt6::Gui`, `Qt6::Widgets`, `Qt6::Network`, `Qt6::Multimedia`, `Qt6::MultimediaWidgets`)
 
 ### Opzionali
-- `clamav` / `clamd` — scansione malware file cloud
-- `gpg2` — verifica firma pacchetti
-- `libseccomp` — sandbox syscall (raccomandato)
+- `KF6::WindowSystem` — effetto sfocatura nativa Liquid Glass su KDE Plasma Wayland/X11
 
 ### Build
 - CMake ≥ 3.24
@@ -65,7 +60,7 @@ SPDX-FileCopyrightText: 2026 PandaManager Contributors
 ### Arch Linux / CachyOS (nativo)
 
 ```bash
-git clone https://github.com/cachyos/pandamanager
+git clone https://github.com/d4ruerk/PandaManager
 cd pandamanager
 makepkg -si
 ```
@@ -79,7 +74,7 @@ flatpak install flathub org.cachyos.PandaManager
 ### Build manuale
 
 ```bash
-git clone https://github.com/cachyos/pandamanager
+git clone https://github.com/d4ruerk/PandaManager
 cd pandamanager
 cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -145,7 +140,8 @@ PandaManager/
 | **D.Lgs. 196/2003** (Codice Privacy) | Codice in materia di protezione dei dati personali, come modificato dal D.Lgs. 101/2018 | ✅ Conforme |
 | **D.Lgs. 138/2024** (NIS2 italiana) | Recepimento Direttiva NIS2 2022/2555 — notifica incidenti al CSIRT Italia e ACN | ✅ Conforme |
 | **Legge n. 4/2004** (Legge Stanca) | Accessibilità strumenti informatici, modificata da L. 69/2019 e D.Lgs. 106/2018 | ✅ Conforme |
-| **D.Lgs. 82/2005** (CAD) | Codice dell'Amministrazione Digitale, artt. 7 e 53 (accessibilità) | ✅ Conforme |
+| **D.Lgs. 82/2005** (CAD) | Codice dell'Amministrazione Digitale, artt. 7, 53 (accessibilità) e 69 (riuso software open-source) | ✅ Conforme |
+| **Legge n. 633/1941** | Protezione del diritto d'autore sul software (mod. D.Lgs. 518/1992) tramite licenza GPL v3.0 | ✅ Conforme |
 | **publiccode.yml** (AgID) | Standard Developers Italia per il riuso del software pubblico | ✅ Presente |
 | **Garante Privacy** | Autorità di controllo italiana ex Art. 77 GDPR / Art. 141 Codice Privacy | ✅ Indicato in PRIVACY.md |
 | **AgID** | Procedura di reclamo accessibilità (Legge Stanca art. 3-quinquies) | ✅ Indicato in ACCESSIBILITY.md |
@@ -164,5 +160,5 @@ e mantiene una SBOM SPDX aggiornata.
 
 ## Licenza
 
-Distribuito sotto licenza [Apache 2.0](LICENSE).  
-SPDX conformità REUSE verificata.
+Distribuito sotto licenza [GNU General Public License v3.0 (`GPL-3.0-or-later`)](LICENSE).  
+Conforme agli standard **GitHub Open Source**, **REUSE/SPDX**, alla normativa **UE** (GDPR 2016/679, CRA 2024/2847, NIS2 2022/2555, EN 301 549) e **italiana** (D.Lgs. 196/2003, D.Lgs. 101/2018, D.Lgs. 138/2024, Legge 4/2004, D.Lgs. 82/2005, Legge 633/1941).

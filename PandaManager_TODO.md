@@ -7,7 +7,7 @@
 
 ## ✅ CHECKPOINT 1 — Scaffolding & Conformità Legale
 - [x] Struttura cartelle progetto (`src/`, `include/`, `tests/`, `assets/`, `flatpak/`, `.github/workflows/`)
-- [x] `LICENSE` — Apache-2.0 conforme REUSE/SPDX
+- [x] `LICENSE` — GNU GPL v3.0 (`GPL-3.0-or-later`) conforme REUSE/SPDX e GitHub
 - [x] `SECURITY.md` — Policy CVD conforme EU Cyber Resilience Act (CRA 2024/2847)
 - [x] `PRIVACY.md` — Zero telemetria, GDPR Art. 25 (Privacy by Design/Default)
 - [x] `publiccode.yml` — Conformità CAD / AgID / Developers Italia

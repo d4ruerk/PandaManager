@@ -1,5 +1,5 @@
 # Italiano — PandaManager
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 msgid ""
 msgstr ""
 "Project-Id-Version: PandaManager 1.0.0\n"

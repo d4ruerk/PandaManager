@@ -1,45 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.24)
 project(PandaManager VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_AUTOMOC ON)
 
 # ── Qt6 (cross-platform) ────────────────────────────────────────────────────
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Multimedia MultimediaWidgets)
 
-# ── PkgConfig per FFmpeg/libraw/taglib ──────────────────────────────────────
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(FFMPEG  REQUIRED libavformat libavcodec libavutil libswscale)
-pkg_check_modules(LIBRAW  REQUIRED libraw)
-pkg_check_modules(TAGLIB  REQUIRED taglib)
-
-# ── KDE Frameworks — opzionali su non-Linux (usabili via KDE Craft) ─────────
-set(HAVE_KF6 OFF)
+# ── Optional KF6::WindowSystem (Linux blur behind window effect) ──────────────
+set(HAVE_KF6_WINDOWSYSTEM OFF)
 if(UNIX AND NOT APPLE)
     find_package(ECM QUIET)
     if(ECM_FOUND)
         list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
     endif()
-    find_package(KF6 QUIET COMPONENTS CoreAddons I18n KIO Solid Wallet JobWidgets WidgetsAddons)
-    find_package(Qt6 QUIET COMPONENTS DBus)
-    if(KF6_FOUND AND Qt6DBus_FOUND)
-        set(HAVE_KF6 ON)
+    find_package(KF6 QUIET COMPONENTS WindowSystem)
+    if(TARGET KF6::WindowSystem)
+        set(HAVE_KF6_WINDOWSYSTEM ON)
     endif()
 elseif(WIN32 OR APPLE)
-    # KF6 via KDE Craft — try, but don't require
     find_package(ECM QUIET)
     if(ECM_FOUND)
         list(APPEND CMAKE_MODULE_PATH ${ECM_MODULE_PATH})
     endif()
-    find_package(KF6 QUIET COMPONENTS CoreAddons I18n KIO Solid Wallet JobWidgets WidgetsAddons)
-    find_package(Qt6 QUIET COMPONENTS DBus)
-    if(KF6_FOUND AND Qt6DBus_FOUND)
-        set(HAVE_KF6 ON)
+    find_package(KF6 QUIET COMPONENTS WindowSystem)
+    if(TARGET KF6::WindowSystem)
+        set(HAVE_KF6_WINDOWSYSTEM ON)
     endif()
 endif()
 
-message(STATUS "KDE Frameworks 6 support: ${HAVE_KF6}")
+message(STATUS "KF6::WindowSystem support: ${HAVE_KF6_WINDOWSYSTEM}")
 
 # ── Opzioni build ────────────────────────────────────────────────────────────
 option(ENABLE_SANITIZERS "Enable ASan + UBSan" OFF)
@@ -73,75 +66,61 @@ endif()
 # ── Resources ────────────────────────────────────────────────────────────────
 qt6_add_resources(QRC_SOURCES assets/resources.qrc)
 
-# ── Sorgenti comuni (cross-platform) ─────────────────────────────────────────
+# ── Sorgenti comuni (cross-platform, zero external libs) ─────────────────────
 set(COMMON_SOURCES
     src/main.cpp
+    src/TranslationManager.cpp
+    include/TranslationManager.hpp
+    src/LiquidGlassStyle.cpp
+    include/LiquidGlassStyle.hpp
+    src/SafeFileOps.cpp
+    include/SafeFileOps.hpp
+    src/FastSearchEngine.cpp
+    include/FastSearchEngine.hpp
+    src/McpServer.cpp
+    include/McpServer.hpp
+    src/MediaStudioDialog.cpp
+    include/MediaStudioDialog.hpp
+    src/SettingsWindow.cpp
+    include/SettingsWindow.hpp
     src/MediaPreviewEngine.cpp
-    src/FFmpegThumbnailer.cpp
-    src/LibRawPreview.cpp
-    src/TagLibReader.cpp
-    src/CloudManager.cpp
+    include/MediaPreviewEngine.hpp
+    src/NativeMediaReader.cpp
+    include/NativeMediaReader.hpp
+    src/AdaptiveCloudManager.cpp
+    include/AdaptiveCloudManager.hpp
     src/TransferQueue.cpp
-    src/TransferWorker.cpp
+    include/TransferQueue.hpp
     src/AuditLog.cpp
+    include/AuditLog.hpp
     src/SecureDelete.cpp
+    include/SecureDelete.hpp
     src/ChecksumVerifier.cpp
-    src/ClamAvScanner.cpp
-    src/GpgVerifier.cpp
-    src/SeccompSandbox.cpp
+    include/ChecksumVerifier.hpp
     ${QRC_SOURCES}
 )
 
-# ── Sorgenti Linux-only (D-Bus / UDisks2 / KWallet / Solid / Polkit) ─────────
-set(LINUX_SOURCES
-    src/RcloneDbus.cpp
-    src/KWalletManager.cpp
-    src/UDisks2Manager.cpp
-    src/SolidDeviceWatcher.cpp
-    src/PrivilegedHelper.cpp
-)
-
-# ── Sorgenti stub per macOS/Windows ──────────────────────────────────────────
-set(STUB_SOURCES
-    src/platform/stub/RcloneProcess.cpp
-    src/platform/stub/SecretManager.cpp
-    src/platform/stub/DeviceWatcher.cpp
-    src/platform/stub/PrivilegedHelperStub.cpp
-)
-
-# ── Sorgenti macOS ───────────────────────────────────────────────────────────
-set(MACOS_SOURCES
-    src/platform/macos/KeychainManager.mm
-    src/platform/macos/DiskArbitrationWatcher.mm
-)
-
-# ── Sorgenti Windows ─────────────────────────────────────────────────────────
-set(WINDOWS_SOURCES
-    src/platform/windows/CredentialStoreManager.cpp
-    src/platform/windows/WMIDeviceWatcher.cpp
-)
-
-# ── Selezione sorgenti per piattaforma ───────────────────────────────────────
-if(UNIX AND NOT APPLE AND HAVE_KF6)
-    set(PLATFORM_SOURCES ${LINUX_SOURCES})
-elseif(APPLE)
-    set(PLATFORM_SOURCES ${STUB_SOURCES} ${MACOS_SOURCES})
-elseif(WIN32)
-    set(PLATFORM_SOURCES ${STUB_SOURCES} ${WINDOWS_SOURCES})
-else()
-    # Linux senza KF6 o altra piattaforma UNIX
-    set(PLATFORM_SOURCES ${STUB_SOURCES})
+if(APPLE AND NOT DEFINED CMAKE_OSX_DEPLOYMENT_TARGET)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS deployment version")
 endif()
 
 add_executable(pandamanager
     ${COMMON_SOURCES}
-    ${PLATFORM_SOURCES}
 )
 
-# ── Define per feature detection runtime ─────────────────────────────────────
-if(HAVE_KF6)
-    target_compile_definitions(pandamanager PRIVATE HAVE_KF6=1)
+if(WIN32)
+    set_target_properties(pandamanager PROPERTIES WIN32_EXECUTABLE TRUE)
+elseif(APPLE)
+    set_target_properties(pandamanager PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME "PandaManager"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.cachyos.PandaManager"
+    )
 endif()
+
+# ── Define per feature detection runtime ─────────────────────────────────────
 if(UNIX AND NOT APPLE)
     target_compile_definitions(pandamanager PRIVATE PLATFORM_LINUX=1)
 elseif(APPLE)
@@ -153,47 +132,55 @@ endif()
 # ── Include dirs ─────────────────────────────────────────────────────────────
 target_include_directories(pandamanager PRIVATE
     include
-    src/platform
-    ${FFMPEG_INCLUDE_DIRS}
-    ${LIBRAW_INCLUDE_DIRS}
-    ${TAGLIB_INCLUDE_DIRS}
 )
 
 # ── Link Qt6 ─────────────────────────────────────────────────────────────────
 target_link_libraries(pandamanager PRIVATE
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Multimedia Qt6::MultimediaWidgets
-    ${FFMPEG_LIBRARIES}
-    ${LIBRAW_LIBRARIES}
-    ${TAGLIB_LIBRARIES}
 )
 
-# ── Link KDE Frameworks (solo se disponibili) ────────────────────────────────
-if(HAVE_KF6)
-    target_link_libraries(pandamanager PRIVATE
-        Qt6::DBus
-        KF6::CoreAddons KF6::I18n KF6::KIO KF6::Solid KF6::Wallet KF6::JobWidgets KF6::WidgetsAddons
-    )
+# ── Optional KF6::WindowSystem ───────────────────────────────────────────────
+if(TARGET KF6::WindowSystem)
+    target_compile_definitions(pandamanager PRIVATE HAVE_KF6_WINDOWSYSTEM=1)
+    target_link_libraries(pandamanager PRIVATE KF6::WindowSystem)
+endif()
+
+# ── LTO / IPO in Release ─────────────────────────────────────────────────────
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT IPO_SUPPORTED OUTPUT IPO_ERROR)
+    if(IPO_SUPPORTED)
+        set_property(TARGET pandamanager PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+    endif()
 endif()
 
 # ── Link piattaforma-specifica ────────────────────────────────────────────────
 if(APPLE)
     target_link_libraries(pandamanager PRIVATE
-        "-framework Security"
-        "-framework DiskArbitration"
         "-framework Foundation"
     )
 endif()
 if(WIN32)
-    target_link_libraries(pandamanager PRIVATE advapi32 wbemuuid ole32 oleaut32)
+    target_link_libraries(pandamanager PRIVATE dwmapi)
 endif()
 
 # ── Install ──────────────────────────────────────────────────────────────────
 install(TARGETS pandamanager DESTINATION bin)
 if(UNIX AND NOT APPLE)
-    install(FILES pandamanager.desktop DESTINATION share/applications)
+    install(FILES pandamanager.desktop
+            DESTINATION share/applications
+            RENAME org.cachyos.PandaManager.desktop)
     install(FILES assets/panda_icon.svg
             DESTINATION share/icons/hicolor/scalable/apps
             RENAME org.cachyos.PandaManager.svg)
+    install(FILES assets/panda_icon.png
+            DESTINATION share/icons/hicolor/256x256/apps
+            RENAME org.cachyos.PandaManager.png)
+    install(FILES assets/org.cachyos.PandaManager.appdata.xml
+            DESTINATION share/metainfo
+            RENAME org.cachyos.PandaManager.metainfo.xml)
+    install(FILES LICENSE
+            DESTINATION share/licenses/pandamanager)
 endif()
 
 # ── Tests ────────────────────────────────────────────────────────────────────
@@ -204,9 +191,6 @@ add_subdirectory(tests)
 if(UNIX AND NOT APPLE)
     install(FILES docs/man/pandamanager.1
             DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-    if(TARGET KF6::I18n)
-        ki18n_install(po)
-    endif()
 endif()
 
 find_package(Doxygen QUIET)

@@ -1,5 +1,5 @@
 <!--
-SPDX-License-Identifier: Apache-2.0
+SPDX-License-Identifier: GPL-3.0-or-later
 SPDX-FileCopyrightText: 2024 PandaManager Contributors
 -->
 
@@ -49,7 +49,7 @@ Versioning: [Semantic Versioning](https://semver.org/lang/it/)
 
 ### Aggiunto
 - Scaffolding completo progetto con struttura `src/`, `include/`, `tests/`, `assets/`, `flatpak/`, `.github/workflows/`
-- Licenza Apache-2.0 conforme REUSE/SPDX
+- Licenza GNU GPL v3.0 (GPL-3.0-or-later) conforme REUSE/SPDX
 - `SECURITY.md` — Policy CVD conforme EU Cyber Resilience Act (CRA 2024/2847)
 - `PRIVACY.md` — Zero telemetria, GDPR Art. 25 (Privacy by Design/Default)
 - `publiccode.yml` — Conformità CAD / AgID / Developers Italia
@@ -115,4 +115,4 @@ Versioning: [Semantic Versioning](https://semver.org/lang/it/)
 - GDPR by Default: nessun dato personale trasmesso senza consenso esplicito
 - CRA compliance: SBOM aggiornata, CVD attivo
 
-[1.0.0]: https://github.com/cachyos/pandamanager/releases/tag/v1.0.0
+[1.0.0]: https://github.com/d4ruerk/PandaManager/releases/tag/v1.0.0

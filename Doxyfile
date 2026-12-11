@@ -1,5 +1,5 @@
 # Doxyfile — PandaManager v1.0.0
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 PROJECT_NAME           = "PandaManager"
 PROJECT_NUMBER         = "1.0.0"

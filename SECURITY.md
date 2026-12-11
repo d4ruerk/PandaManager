@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- SPDX-FileCopyrightText: 2026 PandaManager Contributors -->
 
 # Security Policy — PandaManager v1.0.0
@@ -17,7 +17,7 @@ Canali di segnalazione (in ordine di preferenza):
 
 1. **GitHub Security Advisory** (preferito):  
    `Settings → Security → Advisories → New draft security advisory`  
-   <https://github.com/d4ruerk1/PandaManager/security/advisories>
+   <https://github.com/d4ruerk/PandaManager/security/advisories>
 
 2. **Email GPG cifrata:**  
    Indirizzo operativo configurato nel repository.  
@@ -63,7 +63,7 @@ Opzionale ma raccomandato: abilitare `ENABLE_SANITIZERS=ON` in CI.
 
 Una Software Bill of Materials (SBOM) in formato **SPDX 2.3** è distribuita
 con ogni release: `pandamanager.spdx.json`.  
-Endpoint SBOM: <https://github.com/d4ruerk1/PandaManager/releases/latest>
+Endpoint SBOM: <https://github.com/d4ruerk/PandaManager/releases/latest>
 
 ### Comunicazione alle autorità (CRA Art. 14 — D.Lgs. 138/2024 NIS2)
 

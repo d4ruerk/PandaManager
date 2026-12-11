@@ -1,39 +1,25 @@
-# Maintainer: d4ruerk1 <https://github.com/d4ruerk1/PandaManager>
-# SPDX-License-Identifier: Apache-2.0
+# Maintainer: d4ruerk <https://github.com/d4ruerk/PandaManager>
+# SPDX-License-Identifier: GPL-3.0-or-later
 
 pkgname=pandamanager
 pkgver=1.0.0
 pkgrel=1
 pkgdesc="File manager Next-Gen Dual-Pane & Hybrid per KDE Plasma 6 (CachyOS)"
 arch=('x86_64' 'aarch64')
-url="https://github.com/d4ruerk1/PandaManager"
-license=('Apache-2.0')
+url="https://github.com/d4ruerk/PandaManager"
+license=('GPL-3.0-or-later')
 depends=(
     'qt6-base'
     'qt6-multimedia'
-    'kf6-coreaddons'
-    'kf6-i18n'
-    'kf6-kio'
-    'kf6-solid'
-    'kf6-wallet'
-    'ffmpeg'
-    'libraw'
-    'taglib'
-    'rclone'
-    'udisks2'
-    'polkit'
 )
 makedepends=(
     'cmake'
     'ninja'
     'clang'
-    'extra-cmake-modules'
     'qt6-tools'
 )
 optdepends=(
-    'clamav: scansione malware per file cloud'
-    'gnupg: verifica firma GPG pacchetti cloud'
-    'libopenmpt: anteprima tracker MOD/XM/IT/S3M'
+    'kwindowsystem: effetto sfocatura nativa Liquid Glass su Plasma / Wayland / X11'
 )
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
 sha256sums=('SKIP')  # sostituire con il checksum reale del tarball firmato
@@ -58,11 +44,11 @@ build() {
 }
 
 check() {
-    ctest --test-dir "${pkgname}-${pkgver}/build" --output-on-failure
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 }
 
 package() {
-    DESTDIR="${pkgdir}" cmake --install "${pkgname}-${pkgver}/build"
+    DESTDIR="${pkgdir}" cmake --install build
 
     # Licenza
     install -Dm644 "${pkgname}-${pkgver}/LICENSE" \

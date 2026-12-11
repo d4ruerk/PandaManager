@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- SPDX-FileCopyrightText: 2026 PandaManager Contributors -->
 
 # Dichiarazione di Accessibilità — PandaManager
@@ -69,7 +69,7 @@ Conforme a:
 
 Per segnalare barriere di accessibilità:  
 **GitHub Issues** (label `accessibility`):  
-<https://github.com/d4ruerk1/PandaManager/issues>
+<https://github.com/d4ruerk/PandaManager/issues>
 
 Tempo di risposta obiettivo: **14 giorni lavorativi**.
 

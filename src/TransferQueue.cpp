@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-or-later
 #include "TransferQueue.hpp"
 #include <QMutexLocker>
 #include <atomic>
@@ -91,11 +91,11 @@ void TransferQueue::markCompletedJob(TransferJob job)
 int TransferQueue::pendingCount() const
 {
     QMutexLocker lock(&m_mutex);
-    return m_pending.size();
+    return static_cast<int>(m_pending.size());
 }
 
 int TransferQueue::completedCount() const
 {
     QMutexLocker lock(&m_mutex);
-    return m_completed.size();
+    return static_cast<int>(m_completed.size());
 }

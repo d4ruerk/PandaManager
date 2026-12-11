@@ -3,10 +3,10 @@ message: "Se utilizzi PandaManager in pubblicazioni o progetti, cita questo soft
 type: software
 title: "PandaManager"
 version: "1.0.0"
-date-released: "2026-10-24"
-license: Apache-2.0
-repository-code: "https://github.com/d4ruerk1/PandaManager"
-url: "https://github.com/d4ruerk1/PandaManager"
+date-released: "2026-12-11"
+license: GPL-3.0-or-later
+repository-code: "https://github.com/d4ruerk/PandaManager"
+url: "https://github.com/d4ruerk/PandaManager"
 abstract: >
   PandaManager è un file manager next-gen dual-pane e ibrido per CachyOS / KDE Plasma 6,
   progettato con sicurezza, privacy e conformità normativa (EU CRA, GDPR, NIS2) come
@@ -14,7 +14,7 @@ abstract: >
   gestione dispositivi tramite UDisks2/Solid e trasferimento file sicuro con verifica checksum.
 authors:
   - name: "PandaManager Contributors"
-    website: "https://github.com/d4ruerk1/PandaManager"
+    website: "https://github.com/d4ruerk/PandaManager"
 keywords:
   - file-manager
   - kde

@@ -9,15 +9,12 @@ PandaManager v1.0.0 compiles on **Linux** (CachyOS, Arch, Ubuntu, Fedora, openSU
 
 | Library | Linux | macOS | Windows |
 |---------|-------|-------|---------|
-| Qt ≥ 6.6 | distro pkg | `brew install qt@6` | aqtinstall |
-| FFmpeg (libav*) | distro pkg | `brew install ffmpeg` | vcpkg |
-| libraw | distro pkg | `brew install libraw` | vcpkg |
-| taglib | distro pkg | `brew install taglib` | vcpkg |
-| KDE Frameworks 6 | optional / recommended | optional (KDE Craft) | optional (KDE Craft) |
+| Qt ≥ 6.6 (Base, Network, Multimedia) | distro pkg (`qt6-base`, `qt6-multimedia`) | `brew install qt@6` | aqtinstall |
+| `KF6::WindowSystem` (optional) | distro pkg (`kwindowsystem`) | optional | optional |
 | CMake ≥ 3.24 | ✓ | ✓ | ✓ |
 
-KDE Frameworks (KF6) enable: KWallet, UDisks2/Solid device watcher, D-Bus rclone backend, Polkit privileged helper.
-Without KF6 the app uses platform-native backends (Keychain / WinCred / DiskArbitration / WMI).
+Media metadata parsing (ID3v2, FLAC, OGG/Opus, RAW embedded JPEG), video/audio playback (`Qt6::Multimedia`),
+and zero-idle adaptive cloud connections (`Qt6::Network`) are implemented natively without `FFmpeg`, `LibRaw`, `TagLib`, or `rclone`.
 
 ---
 
@@ -25,8 +22,7 @@ Without KF6 the app uses platform-native backends (Keychain / WinCred / DiskArbi
 
 ```bash
 # CachyOS / Arch
-sudo pacman -S qt6-base qt6-multimedia kf6-solid kf6-kwallet kf6-kio \
-               ffmpeg libraw taglib cmake ninja extra-cmake-modules
+sudo pacman -S qt6-base qt6-multimedia cmake ninja kwindowsystem
 
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
@@ -35,10 +31,7 @@ sudo cmake --install build
 
 ### Ubuntu 24.04
 ```bash
-sudo apt install qt6-base-dev qt6-multimedia-dev \
-  libkf6coreaddons-dev libkf6i18n-dev libkf6kio-dev libkf6solid-dev libkf6wallet-dev \
-  libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
-  libraw-dev libtag1-dev cmake ninja-build extra-cmake-modules
+sudo apt install qt6-base-dev qt6-multimedia-dev libkf6windowsystem-dev cmake ninja-build
 
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
@@ -46,9 +39,7 @@ cmake --build build -j$(nproc)
 
 ### Fedora 40+
 ```bash
-sudo dnf install qt6-qtbase-devel qt6-qtmultimedia-devel \
-  kf6-kcoreaddons-devel kf6-ki18n-devel kf6-kio-devel kf6-solid-devel kf6-kwallet-devel \
-  ffmpeg-devel libraw-devel taglib-devel cmake ninja-build extra-cmake-modules
+sudo dnf install qt6-qtbase-devel qt6-qtmultimedia-devel kf6-kwindowsystem-devel cmake ninja-build
 
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
@@ -56,9 +47,7 @@ cmake --build build -j$(nproc)
 
 ### openSUSE Tumbleweed
 ```bash
-sudo zypper install qt6-base-devel qt6-multimedia-devel \
-  kf6-kcoreaddons-devel kf6-ki18n-devel kf6-kio-devel kf6-solid-devel kf6-kwallet-devel \
-  ffmpeg-devel libraw-devel taglib-devel cmake ninja extra-cmake-modules
+sudo zypper install qt6-base-devel qt6-qtmultimedia-devel kf6-kwindowsystem-devel cmake ninja
 
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
@@ -69,12 +58,9 @@ cmake --build build -j$(nproc)
 ## macOS (13 Ventura+)
 
 ```bash
-brew install qt@6 ffmpeg libraw taglib cmake ninja pkg-config
+brew install qt@6 cmake ninja
 
 export PATH="$(brew --prefix qt@6)/bin:$PATH"
-export PKG_CONFIG_PATH="$(brew --prefix ffmpeg)/lib/pkgconfig:\
-$(brew --prefix libraw)/lib/pkgconfig:\
-$(brew --prefix taglib)/lib/pkgconfig"
 
 cmake -B build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
@@ -84,12 +70,6 @@ cmake --build build -j$(sysctl -n hw.logicalcpu)
 # Optional: create .app bundle + .dmg
 macdeployqt build/pandamanager.app -dmg
 ```
-
-**macOS-specific backends:**
-- Secrets → macOS Keychain (`Security.framework`)
-- Devices → DiskArbitration (`DiskArbitration.framework`)
-- Privileged ops → `diskutil` CLI / `AuthorizationExecuteWithPrivileges`
-- Cloud sync → rclone launched as a child process (install via `brew install rclone`)
 
 ---
 
@@ -136,3 +116,20 @@ windeployqt build\Release\pandamanager.exe --release
 | Privileged ops | ✅ Polkit/D-Bus | ⚠️ stub | ✅ diskutil | ⚠️ partial |
 | seccomp sandbox | ✅ | ✅ | ❌ (no-op) | ❌ (no-op) |
 | Flatpak | ✅ | ✅ | ❌ | ❌ |
+
+---
+
+## Automated Rust Build & Flatpak Architecture (`panda-build`)
+
+PandaManager includes a zero-dependency Rust build orchestrator (`tools/panda-build`):
+
+```bash
+# Configure & build Release (Linux, macOS, Windows)
+cargo run --release --manifest-path tools/panda-build/Cargo.toml -- build
+
+# Run CTest suite
+cargo run --release --manifest-path tools/panda-build/Cargo.toml -- test
+
+# Build & package single-file .flatpak bundle (Linux)
+./scripts/build-flatpak.sh PandaManager-1.0.0.flatpak
+```
